@@ -3,7 +3,7 @@
 我在真实工作流中持续使用和迭代的一组 AI Skills。每个 skill 都是可独立安装的结构化指令集，尽量把复杂任务变成可重复、可审查、可验证的工作流。
 
 [![License](https://img.shields.io/badge/License-MIT-3B82F6?style=for-the-badge)](./LICENSE)
-[![Skills](https://img.shields.io/badge/Skills-3-10B981?style=for-the-badge)](#skills)
+[![Skills](https://img.shields.io/badge/Skills-4-10B981?style=for-the-badge)](#skills)
 [![Codex](https://img.shields.io/badge/Codex-Skills-111827?style=flat-square&logo=openai&logoColor=white)](https://developers.openai.com/codex/)
 
 这些 skill 主要面向 Codex；核心规则和参考资料采用 Markdown，也便于迁移到其他支持 `SKILL.md` 的 Agent 环境。
@@ -13,18 +13,23 @@
 | Skill                                              | 一句话说明                                               | 文档                                         |
 | -------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------- |
 | [personal-knowledge-base](./personal-knowledge-base/) | 可追溯知识库、文献整理和个人时间线；可选 MCP 或 GPT Actions 远程只读接入 | [使用说明](./personal-knowledge-base/README.md) |
+| [output-fidelity-lock](./output-fidelity-lock/) | 校验并自动修正有明确来源依据的转写、译文和数据事实偏差 | [SKILL.md](./output-fidelity-lock/SKILL.md) |
 | [multimodal-evidence](./multimodal-evidence/) | 统一多模态证据提取与独立外部核验协议 | [SKILL.md](./multimodal-evidence/SKILL.md) |
 | [pptx-workshop](./pptx-workshop/) | 策划并制作图片版 PPT，以及模板填充、严格重建和续写修改可编辑 PowerPoint | [SKILL.md](./pptx-workshop/SKILL.md) |
 
 ## 安装方式
 
-在 Codex 中直接说：
+安装前先检查适用的项目/全局 `AGENTS.md`、用户画像或 AI Toolbox 设置，按其中明确指定的 skills 根目录安装；未定义时才使用 `$CODEX_HOME/skills`，若未设置则使用 `~/.codex/skills/`。
+
+新设备安装个人知识库时，建议在同一次安装中把两个目录作为独立 skills 安装：
 
 ```text
-帮我安装这个 skill：https://github.com/ancespio/ances-skills/tree/main/personal-knowledge-base
+使用 $skill-installer 从 ancespio/ances-skills 安装 personal-knowledge-base 和 output-fidelity-lock 两个目录，放在刚才解析出的 skills 根目录中。
 ```
 
-也可以显式指定：
+如果只安装 `personal-knowledge-base`，它会在首次 PDF 转录/翻译流程开始前自动补装 `output-fidelity-lock`。用户配置的集中目录优先于 Codex 默认目录；安装器不会自动猜测 AI Toolbox 路径。
+
+也可以单独安装 `personal-knowledge-base`：
 
 ```text
 使用 $skill-installer 安装：https://github.com/ancespio/ances-skills/tree/main/personal-knowledge-base
@@ -41,6 +46,14 @@
 ```text
 使用 $skill-installer 安装：https://github.com/ancespio/ances-skills/tree/main/multimodal-evidence
 ```
+
+安装输出保真校验 skill：
+
+```text
+帮我安装这个 skill：https://github.com/ancespio/ances-skills/tree/main/output-fidelity-lock
+```
+
+`output-fidelity-lock` 也可以独立安装和调用：
 
 安装 PPTX Workshop：
 
@@ -119,6 +132,19 @@ Ask to GPTs：我最近关注的内容有什么新的进展吗？跟知识库已
 ```
 
 → [项目说明](./personal-knowledge-base/README.md) · [SKILL.md](./personal-knowledge-base/SKILL.md)
+
+### output-fidelity-lock（输出保真校验）
+
+在 PDF/文档转写、翻译、改写、表格搬运和结构化输出时，保护可识别的不变量并校验它们是否丢失、改动、错绑或被凭空新增。支持通用与学术、生物医学 profile，也可先保护标记、生成后恢复并核对绑定。
+
+它用于检查具体事实，不代替来源真实性判断、全文语义校对或视觉 OCR 检查。PDF 必须以独立于候选转写的原文投影为参考；没有可核验的原文范围时不得报告完全通过。
+
+```text
+使用 $output-fidelity-lock 检查这份译文中的编号、关键数字、单位和表格值是否与原文一致。
+先保护输入中的标识符和数据，完成改写后恢复并校验实体和值的绑定。
+```
+
+→ [SKILL.md](./output-fidelity-lock/SKILL.md)
 
 ## 设计原则
 

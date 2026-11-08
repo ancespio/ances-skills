@@ -9,8 +9,9 @@
 5. [PREPARE -> DERIVE -> QC -> INGEST](#prepare---derive---qc---ingest)
 6. [转录与翻译规则](#转录与翻译规则)
 7. [质量门槛](#质量门槛)
-8. [检索与 Gateway](#检索与-gateway)
-9. [失败与回退](#失败与回退)
+8. [最终事实保真门禁](#最终事实保真门禁)
+9. [检索与 Gateway](#检索与-gateway)
+10. [失败与回退](#失败与回退)
 
 ## 目标与证据边界
 
@@ -132,7 +133,36 @@ graph-excluded: true
 3. 检查所有本地图片链接存在，公式与表格不是空占位。
 4. 每份文档至少抽查首、中、尾页面；双栏论文检查阅读顺序，扫描件检查 OCR 错字和乱码。
 5. 比较标题、作者、摘要、章节、参考文献和关键数字；译文抽查术语一致性与否定关系。
-6. 只有通过门槛才设置 `quality_status: pass`；否则保持 `needs-review` 或 `failed`。MinerU 与 Docling 均失败时停止 INGEST 的知识提升部分。
+6. 执行[最终事实保真门禁](#最终事实保真门禁)。只有人工/结构检查和最终门禁都通过才设置 `quality_status: pass`；否则保持 `needs-review` 或 `failed`。MinerU 与 Docling 均失败时停止 INGEST 的知识提升部分。
+
+## 最终事实保真门禁
+
+`output-fidelity-lock` 是本流程的必需依赖，同时保持独立安装能力。进入首次 PDF DERIVE/QC 时若缺失，按 skill 的依赖规则从 `$skill-installer` 自动安装为 sibling skill。安装目标优先使用当前用户或项目规则已声明的 skills 根目录，必要时解析 AI Toolbox 的运行镜像到正式管理目录；没有任何用户定义时才回退至 `$CODEX_HOME/skills`，未设置时为 `~/.codex/skills`。
+
+使用通用 `output-fidelity-lock` skill 的不变量识别与绑定校验能力，但以 KnowledgeBase 项目包装脚本固定参考来源、profile、raw identity 和放行状态。门禁只检查可识别的编号、数据、单位、名称及绑定，不证明全文 OCR 准确、语义完整或 PDF 原件正确，不能替代首/中/尾页目视抽查、双栏顺序、图片链接、公式、表格、引用和译文语义检查。
+
+先在 `transcript.md` 最终落盘后执行 finalizer 的 `needs-review` 阶段，使页锚和 frontmatter 规范化；随后 verifier 检查 transcript 但不修补或重写它。这样校验器不会在核验时静默改动待检内容。verifier 会写入审计报告和 manifest 证据：
+
+```powershell
+& .\.local\pdf-ingest\.venv\Scripts\python.exe scripts\finalize_pdf_derivative.py wiki\derived\pdfs\<source-slug> --quality-status needs-review
+& .\.local\pdf-ingest\.venv\Scripts\python.exe scripts\verify_pdf_fidelity.py wiki\derived\pdfs\<source-slug>
+```
+
+脚本从 raw PDF 的原生文本层独立生成参考投影（pypdf），分别保存投影元数据、事实清单、校验报告和 gate 报告；不会使用 `transcript.md` 生成参考事实。默认加载学术与通用 profile；仅生物医学文献需要时附加 `--profile biomedical`。返回码：`0` 为门禁通过，`1` 为发现错误，`3` 为有无法核验范围。出现后二者时不能设 `quality_status: pass`。Agent 不得停在报告错误：应逐项对照独立参考投影，自动修正能唯一确定的 `transcript.md` 错误（如误抄数字、单位、名称或字段绑定），然后按下方重跑流程复验；只改 derived 输出，不改 raw、source 页、参考投影或事实清单来消除差异。若来源投影自身有疑问、可能有多个正确值或 OCR 区域无法辨认，不猜改，保持 `needs-review` 并标出问题。扫描页、图像代码或其他原生文本未覆盖的内容，可从 raw PDF 使用另一 OCR 引擎或经人工逐页核验生成独立 UTF-8 Markdown，带连续 `<!-- page: N -->` 页锚后重跑：
+
+```powershell
+& .\.local\pdf-ingest\.venv\Scripts\python.exe scripts\verify_pdf_fidelity.py wiki\derived\pdfs\<source-slug> --reference-projection .local\pdf-ingest\work\<independent-reference>.md
+```
+
+外部参考文件必须位于 `wiki/derived/` 之外，不能与 transcript 相同或字节相同；脚本将其复制到审计包并记录 basename、raw SHA、页数与投影 SHA。它不能证明文件真实来自独立 OCR/人工复核，执行者必须确认其依据是 raw PDF，而不是从候选 transcript 回抄。参考页锚缺失、乱序、空白，或可识别不变量为空时仍不能 pass。
+
+修正后须重新读取 transcript，并重新执行 `needs-review` 规范化与 verifier。既有 fidelity 报告会阻止覆盖；按项目备份/审计规则保留上一轮报告后，再在复验命令中使用 `--overwrite`。若仍有可确定的错误，继续修正并复验。只有门禁返回 0 且其余人工/结构 QC 通过后，才运行 finalizer 放行：
+
+```powershell
+& .\.local\pdf-ingest\.venv\Scripts\python.exe scripts\finalize_pdf_derivative.py wiki\derived\pdfs\<source-slug> --quality-status pass
+```
+
+`finalize_pdf_derivative.py` 会复核报告、投影、事实清单、raw 与 transcript 的 SHA-256 绑定，并拒绝过期或不完整报告。已有报告默认不覆盖；只有检查旧报告并确认重跑后才使用 `verify_pdf_fidelity.py --overwrite`。finalizer 只同步 source 页的 derived 路径与状态，并强制保护 `source_count` 和 confidence 不变。之后由 `scripts/lint.py` 再验证完整证据包与 artifact 清单。
 
 ### 4. INGEST
 
@@ -159,6 +189,7 @@ graph-excluded: true
 - manifest 记录的所有 artifact 均存在，bytes 与 SHA-256 一致，且没有未登记产物。
 - derived Markdown 均 `graph-excluded: true`。
 - 页锚数量和顺序与 PDF 页数一致。
+- 独立原文投影与 transcript 的最终保真 gate 为 pass，原文、投影、manifest、校验报告和最终 transcript 的 SHA-256 链完整；无不变量覆盖或不可核验页面时不能 pass。
 - 图片链接无断裂；关键表格、公式、章节和参考文献可读。
 - source 页 derived 状态与 manifest 一致。
 - lint 包含正常和篡改回归测试。

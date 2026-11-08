@@ -82,18 +82,27 @@ description: 创建、使用和维护 Markdown/Obsidian 个人知识库。用于
 
 说明 Web Clipper 是可选工具；用户也可以手动把 Markdown 放入 `raw/articles/` 或 `raw/clippings/`。官方说明表明普通剪藏保存在本地 vault；不要默认启用需要外部模型的 Interpreter。
 
+## PDF 流程的保真技能依赖
+
+`output-fidelity-lock` 是 PDF 转录/翻译 DERIVE 与 QC 的必需独立 skill；它也可以脱离知识库 skill 单独安装和使用。Codex 没有 skill-to-skill 自动依赖安装字段，因此采用安装说明成套安装、首次使用自动补装的方式：
+
+1. 新设备安装本 skill 时，优先通过 `$skill-installer` 从 `ancespio/ances-skills` 一次安装 `personal-knowledge-base` 与 `output-fidelity-lock` 两个路径，使它们成为同一 skills 根目录下的两个独立 skill。
+2. 如果用户只安装了本 skill，在首次进入 PDF `DERIVE` 或 `QC` 前检查 `output-fidelity-lock/SKILL.md`。不存在时自动调用 `$skill-installer` 安装 `ancespio/ances-skills` 仓库中的 `output-fidelity-lock`，目标使用下述解析出的 skills 根目录；这是用户明确指定的依赖，不需重复询问。
+3. 安装路径按优先级解析：当前请求显式指定的目录；适用的项目/全局 `AGENTS.md`、用户画像或 AI Toolbox 配置中明确声明的目录；解析当前 `personal-knowledge-base` 技能符号链接后所在的 skills 根目录；最后才是 `$CODEX_HOME/skills`，若未设置则 `~/.codex/skills`。遇到多个冲突且无法判定的配置时先询问，不要擅自写入另一目录。
+4. 已有 `output-fidelity-lock` 时先验证其 `SKILL.md` 和 `agents/openai.yaml`；有效则直接使用，不覆盖。安装完成后读取新技能的 `SKILL.md` 并继续任务；如果运行环境要到下一轮才发现新技能，可在本轮按该文件中的指令继续，不重复安装。
+
 ## PDF Derived 摄入
 
 处理论文、扫描件或复杂版式 PDF 时，不要直接把一次性提取文本当作 source，也不要只保存摘要。采用 `PREPARE -> DERIVE -> QC -> INGEST`：
 
 1. `PREPARE`：确认 raw PDF 只读，复用 source slug，计算 SHA-256，检查现有 derived、项目内 Python 环境、MinerU/Docling、模型缓存、磁盘和 Git LFS。
 2. `DERIVE`：MinerU 主用、Docling 回退；先写临时 work，再规范化为 `wiki/derived/pdfs/<source-slug>/`。保留 transcript、manifest、assets 和完整 intermediate。
-3. `QC`：验证 raw identity、artifact SHA、连续页锚、图片链接、首/中/尾页、双栏阅读顺序、OCR、公式、表格与参考文献。未通过时保持 `needs-review` 或 `failed`，不得继续知识提升。
+3. `QC`：验证 raw identity、artifact SHA、连续页锚、图片链接、首/中/尾页、双栏阅读顺序、OCR、公式、表格与参考文献。翻译后还要检查术语 aliases、中文内容质量及 `source_count`/confidence 未变化。先以 `needs-review` 运行项目 finalizer 规范化页锚，再由 verifier 使用通用 `output-fidelity-lock` 对独立来源投影和最终 transcript 做最后一道事实保真核验；不得把 transcript 自身同时当作参考来源。verifier 本身只写审计报告和 manifest 证据、不修补 transcript；Agent 读取失败项后，必须依据 raw 或已核验的独立投影，自动修正能唯一确定的派生文本错误，再完整复验。只改 derived transcript/translation，不改 raw、source 页或参考证据来消除差异；依据不确定或修正不唯一时保留 `needs-review` 并询问用户。若 PDF 原生文本未覆盖扫描页或图中文字，需用另一 OCR 或人工逐页核对生成独立参考投影后复验。未通过时不得继续知识提升。
 4. `INGEST`：更新原 source 页和已有 concept/entity。PDF 是原始证据；transcript 是主要 LLM 阅读层；译文是辅助层，三者共享一个 source identity。finalizer 完成质检后同步 `derived_manifest`、`derived_transcript`、可用摘要/全文译文路径和 `derived_status`；历史修复使用 `--sync-source-only`，先核验 raw SHA-256。
 
 所有文章默认生成中文辅助摘要：中文原文只生成摘要，非中文 PDF 写入 `abstract.zh-CN.md`。全文译文必须先按 transcript 篇幅询问用户：不超过 80,000 字符且不超过 30 页的短篇或常规篇均询问并建议翻译；超过任一阈值的超长篇建议只保留摘要，只有用户明确坚持才全文翻译。显式指定 model：小规模更新优先使用子 agent，大规模任务才调用 Codex CLI；小模型只处理低复杂度任务，不能绕过统一 QC。译文 frontmatter 与 manifest 必须记录 model、调用方式、prompt version 和生成时间。翻译前读取 concept/entity 的 `title` 与 `aliases` 建立术语表，保留原始术语、公式、引用和页锚。每次翻译后验证 raw identity、页锚数量与顺序、Markdown/HTML 图片链接、公式、引用编号、术语 aliases、中文内容质量，并确认 `source_count` 和 confidence 未变。derived 永不增加 `source_count` 或 confidence，所有 Markdown 设置 `graph-excluded: true`。
 
-默认 qmd collection 排除 `derived/**`；建立 `includeByDefault: false` 的独立 derived collection，并忽略 `**/intermediate/**`。只有需要逐行核对原文转录或译文时显式查询 derived。完整目录、frontmatter、manifest、工具和质量门槛见 `references/pdf-derived-ingest.md`，每次实际处理 PDF 前先读取。
+默认 qmd collection 排除 `derived/**`；建立 `includeByDefault: false` 的独立 derived collection，并忽略 `**/intermediate/**`。只有需要逐行核对原文转录或译文时显式查询 derived。完整目录、frontmatter、manifest、最终保真门禁命令和质量门槛见 `references/pdf-derived-ingest.md`，每次实际处理 PDF 前先读取。门禁脚本、项目 profile 与测试由知识库项目的 `scripts/` 提供；checker 不证明 OCR 完整或来源本身正确。
 
 ## 新建完成后向用户交付使用方法
 
@@ -103,7 +112,7 @@ description: 创建、使用和维护 Markdown/Obsidian 个人知识库。用于
 - 第一次先摄入 2-3 篇代表性来源并审查结果，不要立刻全量导入。
 - 可直接复制的日常指令：`摄入 <路径>`、`根据我的知识库回答 <问题>`、`我想搞清楚 <问题>`、`更新日记 <内容>`、`记录偏好 <内容>`、`lint`、`reflect`。
 - 用户在 `literature/` 自由整理、在 `wiki/` 阅读结构化知识；原文与译文通过相对链接打开。解释授权整理页编辑与授权 Wiki 摄入的区别。
-- 哪些动作需要用户确认：批量摄入、high confidence、合并、删除、大范围重写和依赖安装。
+- 哪些动作需要用户确认：批量摄入、high confidence、合并、删除、大范围重写和其他未授权依赖安装。PDF 流程必需的 `output-fidelity-lock` 已获准自动补装。
 - 推荐节奏：随时收集，逐篇摄入；实际完成的工作在任务结束时写入当日日记；项目阶段变化再更新项目画像；每两周 LINT；每月或每新增约 10 篇来源 REFLECT。
 
 ## 日常操作

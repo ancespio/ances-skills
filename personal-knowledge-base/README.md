@@ -68,11 +68,13 @@ context/   个人全局日记、精简项目时间线与长期画像，不作为
 
 ## 安装
 
-在 Codex 中说：
+新设备安装时建议让 `$skill-installer` 一次安装两个独立目录：
 
 ```text
-帮我安装这个 skill：https://github.com/ancespio/ances-skills/tree/main/personal-knowledge-base
+使用 $skill-installer 从 ancespio/ances-skills 安装 personal-knowledge-base 和 output-fidelity-lock，作为同一 skills 根目录下的两个独立 skills。先读取适用的 AGENTS.md、用户画像或 AI Toolbox 设置确定目标目录；没有明确设置时才使用 CODEX_HOME/skills，若未设置则使用 ~/.codex/skills。
 ```
+
+如果只安装了 `personal-knowledge-base`，它会在首次进入 PDF 转录/翻译流程前检查并自动安装缺少的 `output-fidelity-lock` 依赖。也可以通过[独立安装地址](https://github.com/ancespio/ances-skills/tree/main/output-fidelity-lock)只安装保真校验 skill。
 
 安装后可以显式调用：
 
@@ -178,7 +180,7 @@ Codex 会按四阶段处理：
 
 1. **PREPARE**：确认 raw 只读，计算 PDF SHA-256，复用或生成 source slug，检查 Python 3.10-3.12、MinerU、Docling、模型缓存、磁盘和 Git LFS。
 2. **DERIVE**：优先用 MinerU 解析，失败时用 Docling 回退；先写临时目录，再规范化到最终位置。
-3. **QC**：核对页数与连续页锚，抽查首/中/尾页、双栏顺序、OCR、公式、表格、参考文献和图片链接，并验证每个 artifact 的 SHA-256。
+3. **QC**：核对页数与连续页锚，抽查首/中/尾页、双栏顺序、OCR、公式、表格、参考文献和图片链接，并验证每个 artifact 的 SHA-256。最后用独立原文投影核对 transcript 中可识别的编号、数据、单位与绑定；这一步不能证明 OCR 全文准确，扫描页需要另行核验。
 4. **INGEST**：质检通过后才创建或更新 source/concept/entity；若两个解析器都失败，记录失败并停止知识提升。
 
 产物位于：
@@ -193,7 +195,9 @@ wiki/derived/pdfs/<source-slug>/
 └── intermediate/<engine>/   # 完整解析器输出
 ```
 
-关键边界：原始 PDF 才是证据，转录和译文只是同一 source 的辅助表示。它们不会新建 source，也不会增加 `source_count` 或 confidence。所有 derived Markdown 都从图谱和默认语义检索中排除。
+关键边界：原始 PDF 才是证据，转录和译文只是同一 source 的辅助表示。它们不会新建 source，也不会增加 `source_count` 或 confidence。所有 derived Markdown 都从图谱和默认语义检索中排除。最终 QC 调用通用 `output-fidelity-lock` skill，以 raw PDF 的独立文本投影检查关键数字、编号、单位、名称及绑定；校验器本身不改文件，但 Agent 必须自动修正有明确原文依据的转录/译文错误，重跑校验和其他 QC。无法唯一确定的修正不猜，状态保持待复核。不能拿 transcript 自证；扫描页或图中文字可用另一个 OCR 或人工核验形成独立页锚投影再复验。完整流程见 [PDF 处理与最终保真门禁](./references/pdf-derived-ingest.md)。
+
+新设备上，`output-fidelity-lock` 保持为可单独触发的独立 skill。安装 `personal-knowledge-base` 时建议同时安装它；若没有同时安装，知识库 skill 会在首次 PDF DERIVE/QC 前自动补装。KnowledgeBase 项目自带 `scripts/fidelity_lock.py` 等门禁脚本；项目工作流的脚本不依赖 skill 安装目录存在。
 
 所有文章默认先生成中文辅助摘要。全文翻译前，Codex 会再次询问你，并读取现有 concept/entity 的中文标题和 aliases 建立术语表；不超过 80,000 字符且不超过 30 页时建议翻译，超过任一阈值时建议只保留摘要。需要固定译法时可以这样说：
 

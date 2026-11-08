@@ -260,11 +260,13 @@ context/
 
 ### PDF：PREPARE -> DERIVE -> QC -> INGEST
 
+进入 PDF 流程前，确保独立技能 `output-fidelity-lock` 已安装。首次进入时若缺失，先从适用 `AGENTS.md`、用户画像或 AI Toolbox 配置解析 skills 根目录并通过 `$skill-installer` 自动安装；没有用户定义时才使用 `$CODEX_HOME/skills`，若未设置则 `~/.codex/skills`。它是可单独安装的 skill，也是本知识库 PDF 转录/翻译 QC 的必需依赖。安装位置已有有效副本时复用，不覆盖。
+
 1. `PREPARE`：确认文件位于 `raw/pdfs/`，计算 SHA-256，复用 source slug，检查目标 derived、项目内 Python 3.10-3.12、MinerU、Docling、模型缓存、磁盘和 Git LFS。
 2. `DERIVE`：MinerU 主用、Docling 回退；先写 work，再生成 `wiki/derived/pdfs/<source-slug>/transcript.md`、`manifest.json`、`assets/`、`intermediate/<engine>/`。非中文默认生成 `abstract.zh-CN.md`；全文译文必须再次询问用户。
 3. `TRANSLATE`：读取 concept/entity 的 `title` 和 `aliases` 建立术语表，保留公式、引用、页锚和首次出现的原始术语。
-4. `QC`：验证 source/raw/manifest identity、artifact bytes/SHA、PDF 页数与连续页锚、图片链接、首中尾页、双栏顺序、OCR、公式、表格和参考文献。未通过保持 `needs-review` 或 `failed`；两个引擎都失败时停止知识提升。
-5. `INGEST`：更新原 source 页的 `derived_manifest`、`derived_transcript`、适用译文路径、`derived_status` 和 `derived_last_verified`。不得为 derived 新建 source，不得增加 `source_count` 或 confidence。
+4. `QC`：验证 source/raw/manifest identity、artifact bytes/SHA、PDF 页数与连续页锚、图片链接、首中尾页、双栏顺序、OCR、公式、表格和参考文献；翻译后检查 aliases、中文质量以及 `source_count`/confidence 未变。先以 `needs-review` 运行 finalizer 规范化页锚，再由 verifier 使用通用 `output-fidelity-lock` 对 raw PDF 的独立文本投影和最终 transcript 做最后一道事实保真校验；verifier 可写审计证据，但不改 transcript。Agent 必须读取失败项，并依据可靠原文自动修正唯一可确定的派生文本错误，然后重新运行 finalizer、verifier 和相关 QC；只改 transcript/translation，不改 raw/source/参考证据。无法唯一判断时不猜，保持 `needs-review` 并向用户说明。禁止把 transcript 自身作为参考；无文本层或无可识别不变量时不能 pass。图像内容需要另 OCR/人工核对，并提供位于 `wiki/derived/` 外、带连续页锚的独立参考投影。项目应提供 `scripts/pdf_native_text_projection.py`、`scripts/verify_pdf_fidelity.py` 与 `scripts/fidelity_lock.py`，有失败/不可核验范围保持 `needs-review` 或 `failed`。
+5. `INGEST`：只在所有 QC（包括独立来源投影的最终保真门禁）通过后更新原 source 页的 `derived_manifest`、`derived_transcript`、适用译文路径、`derived_status` 和 `derived_last_verified`。Derived finalizer 只能同步 derived 元数据，不得改变 `source_count` 或 confidence。
 
 所有 derived Markdown 必须 `graph-excluded: true`。完整契约采用 personal-knowledge-base skill 的 `references/pdf-derived-ingest.md`。
 

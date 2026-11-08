@@ -1,0 +1,4 @@
+interface:
+  display_name: "输出保真校验"
+  short_description: "校验并自动修正有明确来源依据的事实偏差"
+  default_prompt: "使用 $output-fidelity-lock 校验内容；自动修正有明确来源依据的事实偏差并复验，不确定项标为待复核。"
