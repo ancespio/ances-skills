@@ -23,6 +23,7 @@ derived_manifest: "wiki/derived/pdfs/source-slug/manifest.json" # PDF 且已生�
 derived_transcript: "wiki/derived/pdfs/source-slug/transcript.md" # PDF 且已生成时填写
 derived_abstract_translation: "wiki/derived/pdfs/source-slug/abstract.zh-CN.md" # 可选
 derived_full_translation: "wiki/derived/pdfs/source-slug/translation.zh-CN.md" # 用户确认全文翻译后填写
+derived_full_translation_pdf: "wiki/derived/pdfs/source-slug/translation.zh-CN.pdf" # 双语 PDF 对照稿
 derived_status: pass # needs-review | pass | failed
 derived_last_verified: YYYY-MM-DD
 possibly_outdated: false

@@ -108,7 +108,7 @@
 - 设计项目级 `AGENTS.md` 或 `CLAUDE.md` 操作契约。
 - 摄入文章、剪藏、PDF 摘要和个人写作，同时保留来源哈希。
 - 将单栏、双栏、扫描版和复杂版式 PDF 转录为可校验的 `wiki/derived/` Markdown，MinerU 主用、Docling 回退。
-- 为非中文 PDF 生成中文摘要，并在用户确认后生成复用既有术语的全文译文；转录和译文不增加来源计数。
+- 为非中文 PDF 生成中文摘要；用户确认全文翻译后，由 `gpt-6-luna` / `max` 子 Agent 使用 `bilingual-paper-pdf` 工作流生成逐段中英对照 `translation.zh-CN.md` 与对应 PDF，并执行完整 QC。转录和译文不增加来源计数。
 - 根据本地 Wiki 查询并输出可追溯答案。
 - 执行 LINT、REFLECT、ADD-QUESTION 和 MERGE 工作流。
 - 使用 qmd 搜索，并在不可用时降级到 `rg` 和索引文件。

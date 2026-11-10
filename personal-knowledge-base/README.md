@@ -189,7 +189,8 @@ Codex 会按四阶段处理：
 wiki/derived/pdfs/<source-slug>/
 ├── transcript.md            # LLM 主要全文阅读层
 ├── abstract.zh-CN.md        # 中文辅助摘要
-├── translation.zh-CN.md     # 你确认后才生成的全文译文
+├── translation.zh-CN.md     # 你确认后生成的逐段中英对照稿
+├── translation.zh-CN.pdf    # 与 Markdown 对应的双语 PDF
 ├── manifest.json            # raw identity、工具、质量、artifact 哈希
 ├── assets/                  # 图片和图表
 └── intermediate/<engine>/   # 完整解析器输出
@@ -199,10 +200,10 @@ wiki/derived/pdfs/<source-slug>/
 
 新设备上，`output-fidelity-lock` 保持为可单独触发的独立 skill。安装 `personal-knowledge-base` 时建议同时安装它；若没有同时安装，知识库 skill 会在首次 PDF DERIVE/QC 前自动补装。KnowledgeBase 项目自带 `scripts/fidelity_lock.py` 等门禁脚本；项目工作流的脚本不依赖 skill 安装目录存在。
 
-所有文章默认先生成中文辅助摘要。全文翻译前，Codex 会再次询问你，并读取现有 concept/entity 的中文标题和 aliases 建立术语表；不超过 80,000 字符且不超过 30 页时建议翻译，超过任一阈值时建议只保留摘要。需要固定译法时可以这样说：
+所有文章默认先生成中文辅助摘要。全文翻译前，Codex 会再次询问你，并读取现有 concept/entity 的中文标题和 aliases 建立术语表；不超过 80,000 字符且不超过 30 页时建议翻译，超过任一阈值时建议只保留摘要。你明确要求或确认后，全文翻译会交给子 Agent 使用 `bilingual-paper-pdf` 工作流，默认模型为 `gpt-6-luna`、推理强度为 `max`。请确保当前 Agent 环境已启用该 skill；若不可用，知识库流程会报告阻塞，不会改由主 Agent 或 Codex CLI 直接全文翻译。产物固定为逐段中英对照的 `wiki/derived/pdfs/<slug>/translation.zh-CN.md` 和与之对应的 `translation.zh-CN.pdf`；主 Agent 会核验两者内容对应、PDF 页面质量及全部保真规则。需要固定译法时可以这样说：
 
 ```text
-生成这篇论文的中文全文译文。沿用知识库已有术语；首次出现时保留英文原词，公式、引用和页锚不得改写。
+生成这篇论文的逐段中英对照全文稿，输出到知识库规定的 `translation.zh-CN.md` 和 `translation.zh-CN.pdf`。沿用知识库已有术语；每段原文后紧跟对应中文，公式、引用和页锚不得改写。
 ```
 
 日常核对原文时可以直接说：
@@ -336,7 +337,7 @@ Codex 会读取原文、计算哈希、创建 source 页、更新相关 concept/
 摄入 raw/pdfs/example-paper.pdf，执行 PREPARE -> DERIVE -> QC -> INGEST。
 ```
 
-所有 PDF 默认先生成中文辅助摘要。若文章不超过 80,000 字符且不超过 30 页，Codex 会建议全文翻译；超长篇只在你明确坚持时才翻译。质检未通过的 PDF 不会被提升为概念或结论。
+所有 PDF 默认先生成中文辅助摘要。若文章不超过 80,000 字符且不超过 30 页，Codex 会建议全文翻译；超长篇只在你明确坚持时才翻译。全文翻译由子 Agent 使用 `bilingual-paper-pdf` 工作流完成，默认 `gpt-6-luna` / `max`，输出逐段中英对照 `translation.zh-CN.md` 和对应的 `translation.zh-CN.pdf`；主 Agent 继续核对两份文件的一致性、页面质量和内容保真。质检未通过的 PDF 不会被提升为概念或结论。
 
 ### 5. 查询知识
 
