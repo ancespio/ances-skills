@@ -3,7 +3,7 @@
 我在真实工作流中持续使用和迭代的一组 AI Skills。每个 skill 都是可独立安装的结构化指令集，尽量把复杂任务变成可重复、可审查、可验证的工作流。
 
 [![License](https://img.shields.io/badge/License-MIT-3B82F6?style=for-the-badge)](./LICENSE)
-[![Skills](https://img.shields.io/badge/Skills-4-10B981?style=for-the-badge)](#skills)
+[![Skills](https://img.shields.io/badge/Skills-5-10B981?style=for-the-badge)](#skills)
 [![Codex](https://img.shields.io/badge/Codex-Skills-111827?style=flat-square&logo=openai&logoColor=white)](https://developers.openai.com/codex/)
 
 这些 skill 主要面向 Codex；核心规则和参考资料采用 Markdown，也便于迁移到其他支持 `SKILL.md` 的 Agent 环境。
@@ -14,6 +14,7 @@
 | -------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------- |
 | [personal-knowledge-base](./personal-knowledge-base/) | 可追溯知识库、文献整理和个人时间线；可选 MCP 或 GPT Actions 远程只读接入 | [使用说明](./personal-knowledge-base/README.md) |
 | [output-fidelity-lock](./output-fidelity-lock/) | 校验并自动修正有明确来源依据的转写、译文和数据事实偏差 | [SKILL.md](./output-fidelity-lock/SKILL.md) |
+| [local-video-subtitle](./local-video-subtitle/) | 本地 Whisper 转写、人工校订、硬字幕压制与可选合并 | [SKILL.md](./local-video-subtitle/SKILL.md) |
 | [multimodal-evidence](./multimodal-evidence/) | 统一多模态证据提取与独立外部核验协议 | [SKILL.md](./multimodal-evidence/SKILL.md) |
 | [pptx-workshop](./pptx-workshop/) | 策划并制作图片版 PPT，以及模板填充、严格重建和续写修改可编辑 PowerPoint | [SKILL.md](./pptx-workshop/SKILL.md) |
 
@@ -59,6 +60,12 @@
 
 ```text
 帮我安装这个 skill：https://github.com/ancespio/ances-skills/tree/main/pptx-workshop
+```
+
+安装本地视频字幕：
+
+```text
+帮我安装这个 skill：https://github.com/ancespio/ances-skills/tree/main/local-video-subtitle
 ```
 
 ## Skills
@@ -145,6 +152,16 @@ Ask to GPTs：我最近关注的内容有什么新的进展吗？跟知识库已
 ```
 
 → [SKILL.md](./output-fidelity-lock/SKILL.md)
+
+### local-video-subtitle（本地视频字幕）
+
+对本地视频执行 Whisper 转写，生成带时间码的可编辑校订稿；人工核对后自动生成 SRT、烧录硬字幕、检查输出规格，并可按需合并成片。源媒体默认只在本地处理；模型缓存缺失时，下载权重前需获得用户授权，不自动安装依赖。
+
+```text
+使用 $local-video-subtitle 给本地视频转写并压制字幕，先生成待校订稿。
+```
+
+→ [SKILL.md](./local-video-subtitle/SKILL.md)
 
 ## 设计原则
 
