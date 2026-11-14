@@ -44,11 +44,11 @@ def write_status(path: Path, records: list[dict[str, object]]) -> None:
 
 def finalize_target(python: Path, finalizer: Path, target: Path, repo_root: Path) -> str:
     result = subprocess.run(
-        [str(python), str(finalizer), str(target), "--quality-status", "pass"],
+        [str(python), str(finalizer), str(target), "--quality-status", "needs-review"],
         cwd=repo_root,
         text=True,
     )
-    return "pass" if result.returncode == 0 else "needs-review"
+    return "needs-review" if result.returncode == 0 else "finalize-failed"
 
 
 def derive_one(
@@ -234,7 +234,7 @@ def main() -> int:
             result = derive_one(record, derive_script, python, finalizer, repo_root)
         status["status"] = result
         status["finished_at"] = datetime.now(timezone.utc).isoformat()
-        if result != "pass":
+        if result not in {"pass", "needs-review"}:
             failures += 1
             if args.stop_on_error:
                 statuses.append(status)

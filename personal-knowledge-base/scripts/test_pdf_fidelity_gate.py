@@ -10,6 +10,7 @@ from unittest.mock import patch
 SCRIPT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPT_DIR))
 
+import batch_derive_pdfs
 import fidelity_lock
 import verify_pdf_fidelity
 from finalize_pdf_derivative import (
@@ -259,6 +260,40 @@ class PdfGateTests(unittest.TestCase):
         self.assertEqual(report["status"], "failed")
         self.assertTrue(report["page_issues"])
         self.assertEqual(text_by_name["transcript.md"], transcript)
+
+
+class BatchDerivationTests(unittest.TestCase):
+    def test_finalize_leaves_new_derivative_needs_review(self) -> None:
+        with patch(
+            "batch_derive_pdfs.subprocess.run",
+            return_value=SimpleNamespace(returncode=0),
+        ) as run:
+            status = batch_derive_pdfs.finalize_target(
+                Path("python.exe"),
+                Path("finalize_pdf_derivative.py"),
+                Path("paper"),
+                Path("repo"),
+            )
+
+        self.assertEqual(status, "needs-review")
+        self.assertEqual(
+            run.call_args.args[0][-2:],
+            ["--quality-status", "needs-review"],
+        )
+
+    def test_finalize_failure_is_not_reported_as_pending_review(self) -> None:
+        with patch(
+            "batch_derive_pdfs.subprocess.run",
+            return_value=SimpleNamespace(returncode=1),
+        ):
+            status = batch_derive_pdfs.finalize_target(
+                Path("python.exe"),
+                Path("finalize_pdf_derivative.py"),
+                Path("paper"),
+                Path("repo"),
+            )
+
+        self.assertEqual(status, "finalize-failed")
 
 
 if __name__ == "__main__":
