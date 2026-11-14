@@ -43,7 +43,7 @@ wiki/derived/pdfs/<source-slug>/
 ├── transcript.md
 ├── abstract.zh-CN.md
 ├── translation.zh-CN.md
-├── translation.zh-CN.pdf
+├── <paper-title>-中英对照稿.pdf
 ├── manifest.json
 ├── assets/
 └── intermediate/<engine>/
@@ -52,7 +52,7 @@ wiki/derived/pdfs/<source-slug>/
 - `transcript.md`：规范化全文，保留标题层级、公式、表格、引用、图片链接和 `<!-- page: N -->` 页锚。
 - `abstract.zh-CN.md`：非中文来源的摘要译文；中文来源不创建。
 - `translation.zh-CN.md`：只有用户明确授权后才创建的逐段中英对照全文稿。
-- `translation.zh-CN.pdf`：与 Markdown 内容一致、经逐页视觉检查的双语 PDF 成品。
+- `<paper-title>-中英对照稿.pdf`：文件名使用 source 页论文标题；与 Markdown 内容一致、经逐页视觉检查的双语 PDF 成品。旧 `translation.zh-CN.pdf` 仅兼容既有目录。
 - `manifest.json`：记录 raw identity、解析器、页数、语言、质量状态、翻译状态、warnings 和所有 artifact 的 SHA-256。
 - `assets/`：转录实际引用的图片和图表。
 - `intermediate/<engine>/`：解析器的可审计输出，不作为主要阅读入口。
@@ -139,7 +139,7 @@ graph-excluded: true
 
 ## 最终事实保真门禁
 
-`output-fidelity-lock` 是本流程的必需依赖，同时保持独立安装能力。进入首次 PDF DERIVE/QC 时若缺失，按 skill 的依赖规则从 `$skill-installer` 自动安装为 sibling skill。安装目标优先使用当前用户或项目规则已声明的 skills 根目录，必要时解析 AI Toolbox 的运行镜像到正式管理目录；没有任何用户定义时才回退至 `$CODEX_HOME/skills`，未设置时为 `~/.codex/skills`。
+`output-fidelity-lock` 是本流程的必需依赖，同时保持独立安装能力。进入首次 PDF DERIVE/QC 时若缺失，按 skill 的依赖规则从 `$skill-installer` 自动安装为 sibling skill。安装目标优先使用当前用户或项目规则已声明的 skills 根目录，必要时解析 AI Toolbox 的运行镜像到正式管理目录；没有任何用户定义时才回退至 `$CODEX_HOME/skills`，未设置时为 `~/.codex/skills`。本 skill 同时附带项目门禁脚本与 `fidelity_patterns/`，新建知识库时应复制到目标仓库的 `scripts/`；已有知识库优先复用其经过验证的项目版本。脚本将所在 `scripts/` 的父目录解析为知识库根目录，不要从 skill 安装目录直接运行。
 
 使用通用 `output-fidelity-lock` skill 的不变量识别与绑定校验能力，但以 KnowledgeBase 项目包装脚本固定参考来源、profile、raw identity 和放行状态。门禁只检查可识别的编号、数据、单位、名称及绑定，不证明全文 OCR 准确、语义完整或 PDF 原件正确，不能替代首/中/尾页目视抽查、双栏顺序、图片链接、公式、表格、引用和译文语义检查。
 
@@ -180,7 +180,7 @@ graph-excluded: true
 - 保留公式、脚注、引用编号、表格标题、图注、原始术语和页锚。
 - 翻译前扫描 `wiki/concepts/*.md` 与 `wiki/entities/*.md` 的 `title`/`aliases`，生成术语表并在译文 frontmatter 记录来源。
 - 用户明确要求或确认全文翻译后，按每篇 PDF 派发一个子 Agent，并显式附加 `bilingual-paper-pdf:paper-bilingual-pdf` skill。默认模型为 `gpt-6-luna`，`reasoning_effort=max`；这是快速/低成本模型档，不另设未受工具支持的“快速模式”参数。长文按该 skill 的 PDF 流程分段处理。skill 或模型不可用、或无法可靠完成时停止并说明，不静默改用主 Agent、Codex CLI 或其他模型。
-- 子 Agent 输入包括 raw PDF、规范化 `transcript.md`、concept/entity 术语表和两个明确目标路径：`wiki/derived/pdfs/<source-slug>/translation.zh-CN.md` 与 `wiki/derived/pdfs/<source-slug>/translation.zh-CN.pdf`。Markdown 按原文段落后紧跟对应中文译文的方式逐段对照；PDF 必须由同一双语内容排版。保留章节顺序、`<!-- page: N -->` 锚、公式、表格结构与数值、图片相对链接、图注、引用编号和参考文献原文；首次出现关键术语采用“中文译名（Original Term）”。
+- 子 Agent 输入包括 raw PDF、规范化 `transcript.md`、concept/entity 术语表和两个明确目标路径：`wiki/derived/pdfs/<source-slug>/translation.zh-CN.md` 与 `wiki/derived/pdfs/<source-slug>/<paper-title>-中英对照稿.pdf`。Markdown 按原文段落后紧跟对应中文译文的方式逐段对照；PDF 必须由同一双语内容排版。保留章节顺序、`<!-- page: N -->` 锚、公式、表格结构与数值、图片相对链接、图注、引用编号和参考文献原文；首次出现关键术语采用“中文译名（Original Term）”。
 - 提示词版本固定为 `kb-pdf-full-zh-v1`。子 Agent 仅创建或修改上述两份译文文件，不修改 raw、source 页、manifest、concept/entity 或其他文件；主 Agent 在翻译完成后登记两个 artifact 的 SHA 与元数据并运行全部 QC。Markdown frontmatter 和 manifest `translation_metadata` 记录 `model: gpt-6-luna`、`reasoning_effort: max`、`call_method: subagent+bilingual-paper-pdf`、`prompt_version: kb-pdf-full-zh-v1` 和 ISO 8601 `generated_at`。若实际调用参数不同，必须记录实际值，不得伪报默认值。
 - 子 Agent 任务提示词必须注明：本次是用户明确授权的 `bilingual-paper-pdf` 工作流任务；附加并遵循该 skill 的论文 PDF 流程；将实际 raw/transcript/glossary 路径、source slug、raw SHA、生成时间和两个目标文件路径传入；两份译文先标为 `needs-review`，不得自行宣称 `quality_status: pass`。提示词版本号对应本规则与上述输出契约；规则变化时递增版本。
 - 项目脚本 `scripts/translate_pdf_derivatives.py` 仅生成中文摘要；全文翻译入口已禁用，`--full-translation` 会明确报错并指向子 Agent 工作流。
@@ -194,9 +194,9 @@ graph-excluded: true
 规范化转录：<transcript.md path>
 术语表：<concept/entity title 与 aliases>
 Markdown 目标：wiki/derived/pdfs/<source-slug>/translation.zh-CN.md
-PDF 目标：wiki/derived/pdfs/<source-slug>/translation.zh-CN.pdf
+PDF 目标：wiki/derived/pdfs/<source-slug>/<paper-title>-中英对照稿.pdf
 
-完整翻译 transcript，不得总结或删减。Markdown 按“每个原文段落后紧跟对应中文译文”逐段配对；PDF 必须与 Markdown 使用相同的双语内容和顺序。严格保留章节及段落顺序、页锚、公式、表格结构与数据、图片相对链接、图注、引用编号和参考文献原文；术语按术语表统一，重要术语首次出现时保留英文原词。只创建或修改这两个目标译文文件，不改 raw、source 页、manifest 或其他知识页，不得标记 quality_status: pass。Markdown frontmatter 写入实际的 model、reasoning_effort、call_method、prompt_version=kb-pdf-full-zh-v1、generated_at、raw_sha256、source_slug、`paired_pdf: translation.zh-CN.pdf` 和 graph-excluded: true。完成后报告两个实际产物路径与未能确定的部分，不声称项目级 QC 已通过。
+完整翻译 transcript，不得总结或删减。Markdown 按“每个原文段落后紧跟对应中文译文”逐段配对；PDF 必须与 Markdown 使用相同的双语内容和顺序。严格保留章节及段落顺序、页锚、公式、表格结构与数据、图片相对链接、图注、引用编号和参考文献原文；术语按术语表统一，重要术语首次出现时保留英文原词。只创建或修改这两个目标译文文件，不改 raw、source 页、manifest 或其他知识页，不得标记 quality_status: pass。Markdown frontmatter 写入实际的 model、reasoning_effort、call_method、prompt_version=kb-pdf-full-zh-v1、generated_at、raw_sha256、source_slug、`paired_pdf: <paper-title>-中英对照稿.pdf` 和 graph-excluded: true。完成后报告两个实际产物路径与未能确定的部分，不声称项目级 QC 已通过。
 ```
 - 首次出现的关键术语采用“中文译名（Original Term）”；技术名、量表名、模型名可保留英文。
 - 译文不得消除原文的不确定性、否定、条件或分歧。

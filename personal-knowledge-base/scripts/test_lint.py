@@ -39,6 +39,14 @@ class CrossLanguageDuplicateTests(unittest.TestCase):
 
         self.assertEqual(check_cross_language_duplicates(pages), [])
 
+    def test_distinct_pmlr_paths_are_not_near_duplicates(self) -> None:
+        pages = [
+            source_page("one.md", "https://proceedings.mlr.press/v267/shi25d.html"),
+            source_page("two.md", "https://proceedings.mlr.press/v270/zhang25b.html"),
+        ]
+
+        self.assertEqual(check_cross_language_duplicates(pages), [])
+
 
 class DerivedIntegrityTests(unittest.TestCase):
     def make_fixture(self, root: Path) -> tuple[list[Page], Path]:

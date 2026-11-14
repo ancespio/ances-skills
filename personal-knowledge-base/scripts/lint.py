@@ -299,6 +299,34 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def fidelity_content_sha(path: Path) -> str:
+    text = path.read_text(encoding="utf-8-sig").replace("\r\n", "\n")
+    end = text.find("\n---\n", 4) if text.startswith("---\n") else -1
+    if end < 0:
+        return ""
+    frontmatter = re.sub(
+        r"(?m)^quality_status:\s*.*$",
+        "quality_status: <status>",
+        text[4:end],
+        count=1,
+    )
+    return hashlib.sha256(("---\n" + frontmatter + text[end:]).encode("utf-8")).hexdigest().upper()
+
+
+def fidelity_content_sha_text(text: str) -> str:
+    normalized = text.replace("\r\n", "\n")
+    end = normalized.find("\n---\n", 4) if normalized.startswith("---\n") else -1
+    if end < 0:
+        return ""
+    frontmatter = re.sub(
+        r"(?m)^quality_status:\s*.*$",
+        "quality_status: <status>",
+        normalized[4:end],
+        count=1,
+    )
+    return hashlib.sha256(("---\n" + frontmatter + normalized[end:]).encode("utf-8")).hexdigest().upper()
+
+
 def check_sha_integrity(pages: list[Page]) -> list[str]:
     issues: list[str] = []
     for page in pages:
@@ -386,6 +414,28 @@ def check_derived_integrity(
                 issues.append(f"- sources/{slug}.md: derived_manifest is missing or incorrect")
             if source.frontmatter.get("derived_transcript") != expected_transcript:
                 issues.append(f"- sources/{slug}.md: derived_transcript is missing or incorrect")
+            named_translation_pdfs = sorted(target.glob("*-中英对照稿.pdf"))
+            legacy_translation_pdf = target / "translation.zh-CN.pdf"
+            translation_pdf = (
+                named_translation_pdfs[0]
+                if named_translation_pdfs
+                else legacy_translation_pdf if legacy_translation_pdf.is_file() else None
+            )
+            if len(named_translation_pdfs) > 1:
+                issues.append(f"- {prefix}: multiple title-named bilingual translation PDFs found")
+            translation_metadata = manifest.get("translation_metadata")
+            requires_translation_pdf = (
+                isinstance(translation_metadata, dict)
+                and translation_metadata.get("prompt_version") == "kb-pdf-full-zh-v1"
+            )
+            if requires_translation_pdf and translation_pdf is None:
+                issues.append(f"- {prefix}: required bilingual translation PDF is missing")
+            if translation_pdf is not None:
+                expected_translation_pdf = (
+                    f"wiki/derived/pdfs/{slug}/{translation_pdf.name}"
+                )
+                if source.frontmatter.get("derived_full_translation_pdf") != expected_translation_pdf:
+                    issues.append(f"- sources/{slug}.md: derived_full_translation_pdf is missing or incorrect")
             if str(source.frontmatter.get("raw_sha256", "")).lower() != expected_raw_hash:
                 issues.append(f"- sources/{slug}.md: raw SHA differs from derived manifest")
             if source.frontmatter.get("derived_status") != manifest.get("quality_status"):
@@ -414,6 +464,89 @@ def check_derived_integrity(
         anchors = re.findall(r"<!-- page: (\d+) -->", transcript_path.read_text(encoding="utf-8-sig"))
         if not isinstance(page_count, int) or anchors != [str(i) for i in range(1, page_count + 1)]:
             issues.append(f"- {prefix}/transcript.md: page anchors are incomplete or out of order")
+
+        if int(manifest.get("schema_version", 0) or 0) >= 3 and manifest.get("quality_status") == "pass":
+            fidelity = manifest.get("fidelity_validation")
+            if not isinstance(fidelity, dict) or fidelity.get("status") != "pass":
+                issues.append(f"- {prefix}/manifest.json: quality_status pass requires a passing fidelity_validation")
+            else:
+                transcript_sha = sha256_file(transcript_path).upper()
+                if str(fidelity.get("raw_sha256", "")).lower() != expected_raw_hash:
+                    issues.append(f"- {prefix}/manifest.json: fidelity check raw SHA differs")
+                if str(fidelity.get("transcript_sha256", "")).upper() != transcript_sha:
+                    issues.append(f"- {prefix}/manifest.json: fidelity check transcript SHA is stale")
+                if str(fidelity.get("transcript_content_sha256", "")).upper() != fidelity_content_sha(transcript_path):
+                    issues.append(f"- {prefix}/manifest.json: fidelity check transcript content SHA is stale")
+                verified_transcript_sha = str(fidelity.get("verified_transcript_sha256", "")).upper()
+                if not verified_transcript_sha:
+                    issues.append(f"- {prefix}/manifest.json: fidelity verified transcript SHA is missing")
+                report_rel = str(fidelity.get("report", ""))
+                report_path = (target / report_rel).resolve()
+                try:
+                    report_path.relative_to(target.resolve())
+                except ValueError:
+                    issues.append(f"- {prefix}/manifest.json: fidelity report escapes derived target")
+                else:
+                    if not report_path.is_file():
+                        issues.append(f"- {prefix}/manifest.json: fidelity report is missing")
+                    else:
+                        if sha256_file(report_path).upper() != str(fidelity.get("report_sha256", "")).upper():
+                            issues.append(f"- {prefix}/manifest.json: fidelity report SHA mismatch")
+                        try:
+                            report = json.loads(report_path.read_text(encoding="utf-8-sig"))
+                            if report.get("schema") != "pdf-fidelity-gate/1" or report.get("status") != "pass":
+                                issues.append(f"- {prefix}/manifest.json: fidelity gate report is not pass")
+                            if str(report.get("raw_sha256", "")).lower() != expected_raw_hash:
+                                issues.append(f"- {prefix}/manifest.json: fidelity report raw SHA differs")
+                            if str(report.get("transcript_sha256", "")).upper() != verified_transcript_sha:
+                                issues.append(f"- {prefix}/manifest.json: fidelity report transcript SHA differs")
+                            if str(report.get("transcript_content_sha256", "")).upper() != fidelity_content_sha(transcript_path):
+                                issues.append(f"- {prefix}/manifest.json: fidelity report transcript content SHA differs")
+                            if report.get("errors") or report.get("warnings") or report.get("unverifiable") or report.get("page_issues"):
+                                issues.append(f"- {prefix}/manifest.json: fidelity report contains findings or unverifiable ranges")
+                            verify = report.get("verification_report", {})
+                            verify_rel = str(verify.get("path", ""))
+                            verify_path = (target / verify_rel).resolve()
+                            try:
+                                verify_path.relative_to(target.resolve())
+                            except ValueError:
+                                issues.append(f"- {prefix}/manifest.json: verifier report escapes derived target")
+                            else:
+                                if not verify_path.is_file():
+                                    issues.append(f"- {prefix}/manifest.json: verifier report is missing")
+                                elif sha256_file(verify_path).upper() != str(verify.get("sha256", "")).upper():
+                                    issues.append(f"- {prefix}/manifest.json: verifier report SHA mismatch")
+                                else:
+                                    try:
+                                        verify_data = json.loads(verify_path.read_text(encoding="utf-8-sig"))
+                                        if verify_data.get("status") != "pass" or verify_data.get("errors") or verify_data.get("warnings") or verify_data.get("unverifiable"):
+                                            issues.append(f"- {prefix}/manifest.json: underlying fidelity verifier is not a clean pass")
+                                        if str(verify_data.get("manifest_sha256", "")).upper() != str(report.get("fact_manifest", {}).get("sha256", "")).upper():
+                                            issues.append(f"- {prefix}/manifest.json: verifier report is bound to a different fact manifest")
+                                        outputs = verify_data.get("outputs", [])
+                                        if len(outputs) != 1 or str(outputs[0].get("sha256", "")).upper() != verified_transcript_sha:
+                                            issues.append(f"- {prefix}/manifest.json: verifier report is bound to a different transcript")
+                                    except (OSError, json.JSONDecodeError) as exc:
+                                        issues.append(f"- {prefix}/manifest.json: verifier report is invalid: {exc}")
+                            if str(verify.get("sha256", "")).upper() == "":
+                                issues.append(f"- {prefix}/manifest.json: fidelity verification report hash is missing")
+                            projection_info = report.get("projection", {})
+                            projection_path = (target / str(projection_info.get("path", ""))).resolve()
+                            projection_meta_info = report.get("projection_metadata", {})
+                            projection_meta_path = (target / str(projection_meta_info.get("path", ""))).resolve()
+                            for label, path, expected_sha in (
+                                ("projection", projection_path, projection_info.get("sha256", "")),
+                                ("projection metadata", projection_meta_path, projection_meta_info.get("sha256", "")),
+                            ):
+                                try:
+                                    path.relative_to(target.resolve())
+                                except ValueError:
+                                    issues.append(f"- {prefix}/manifest.json: fidelity {label} escapes derived target")
+                                else:
+                                    if not path.is_file() or sha256_file(path).upper() != str(expected_sha).upper():
+                                        issues.append(f"- {prefix}/manifest.json: fidelity {label} is missing or has a SHA mismatch")
+                        except (OSError, json.JSONDecodeError) as exc:
+                            issues.append(f"- {prefix}/manifest.json: fidelity report is invalid: {exc}")
 
         recorded: set[str] = set()
         for artifact in manifest.get("artifacts", []):
@@ -505,7 +638,10 @@ def check_cross_language_duplicates(pages: list[Page]) -> list[str]:
                 and left_parts.path != right_parts.path
             ):
                 continue
-            score = SequenceMatcher(None, left_url, right_url).ratio()
+            same_host = left_parts.netloc == right_parts.netloc
+            left_comparison = left_parts.path if same_host else left_url
+            right_comparison = right_parts.path if same_host else right_url
+            score = SequenceMatcher(None, left_comparison, right_comparison).ratio()
             if score >= 0.85 and left_url != right_url:
                 issues.append(
                     f"- URL similar: {rel_display(left.rel)} <-> {rel_display(right.rel)} ratio={score:.2f}"

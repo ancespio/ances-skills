@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 from datetime import datetime, timezone
@@ -269,7 +270,7 @@ def main() -> int:
     transcript.write_text("\n".join(frontmatter) + body, encoding="utf-8", newline="\n")
 
     manifest = {
-        "schema_version": 2,
+        "schema_version": 3,
         "derived_layout": "flat-v1",
         "source_slug": args.slug,
         "raw_file": args.raw_relative,
@@ -286,6 +287,12 @@ def main() -> int:
         },
         "ocr_used": "unknown",
         "quality_status": "needs-review",
+        "fidelity_validation": {
+            "required": True,
+            "status": "pending",
+            "validator": "output-fidelity-lock",
+            "validator_version": "1.0.0",
+        },
         "translation": {"abstract": "pending" if language != "zh-CN" else "not-needed", "full": "not-requested"},
         "artifacts": artifact_records(target_root),
         "warnings": ["PDF page markers require manual verification."],

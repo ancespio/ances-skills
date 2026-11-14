@@ -54,10 +54,26 @@
     README.md
     templates/
   scripts/
-    lint.py
-    qmd-query.ps1
+    batch_derive_pdfs.py
     derive-pdf.ps1
     finalize_pdf_derivative.py
+    fidelity_lock.py
+    lint.py
+    normalize_pdf_derivative.py
+    pdf_native_text_projection.py
+    qmd-config.ps1
+    qmd-query.ps1
+    qmd.ps1
+    setup-pdf-ingest.ps1
+    test_lint.py
+    test_pdf_fidelity_gate.py
+    test_qmd_query.ps1
+    translate_pdf_derivatives.py
+    verify_pdf_fidelity.py
+    fidelity_patterns/
+      academic.json
+      biomedical.json
+      core.json
 ```
 
 ## 工具
@@ -264,7 +280,7 @@ context/
 
 1. `PREPARE`：确认文件位于 `raw/pdfs/`，计算 SHA-256，复用 source slug，检查目标 derived、项目内 Python 3.10-3.12、MinerU、Docling、模型缓存、磁盘和 Git LFS。
 2. `DERIVE`：MinerU 主用、Docling 回退；先写 work，再生成 `wiki/derived/pdfs/<source-slug>/transcript.md`、`manifest.json`、`assets/`、`intermediate/<engine>/`。非中文默认生成 `abstract.zh-CN.md`；全文译文必须再次询问用户。
-3. `TRANSLATE`：用户明确要求或确认全文翻译后，每篇 PDF 交给一个子 Agent，显式调用 `bilingual-paper-pdf:paper-bilingual-pdf` skill；默认模型 `gpt-6-luna`、`reasoning_effort=max`，长文按该 skill 流程分段。必须输出逐段中英 Markdown `wiki/derived/pdfs/<source-slug>/translation.zh-CN.md`，并将相同双语内容排版为 `wiki/derived/pdfs/<source-slug>/translation.zh-CN.pdf`。skill 或模型不可用时说明阻塞，不静默绕过。主 Agent 提供 transcript 与 concept/entity `title`/`aliases` 术语表，并负责全部 QC；子 Agent 只改这两个译文文件，不改 raw、source 页、manifest 或其他文件。译文与 manifest `translation_metadata` 记录 model、reasoning_effort、call_method、prompt_version（`kb-pdf-full-zh-v1`）和 generated_at。项目脚本 `scripts/translate_pdf_derivatives.py` 仅生成摘要，禁止用于全文翻译。保留公式、引用、页锚和首次出现的原始术语。
+3. `TRANSLATE`：用户明确要求或确认全文翻译后，每篇 PDF 交给一个子 Agent，显式调用 `bilingual-paper-pdf:paper-bilingual-pdf` skill；默认模型 `gpt-6-luna`、`reasoning_effort=max`，长文按该 skill 流程分段。必须输出逐段中英 Markdown `wiki/derived/pdfs/<source-slug>/translation.zh-CN.md`，并将相同双语内容排版为 `wiki/derived/pdfs/<source-slug>/<paper-title>-中英对照稿.pdf`。skill 或模型不可用时说明阻塞，不静默绕过。主 Agent 提供 transcript 与 concept/entity `title`/`aliases` 术语表，并负责全部 QC；子 Agent 只改这两个译文文件，不改 raw、source 页、manifest 或其他文件。译文与 manifest `translation_metadata` 记录 model、reasoning_effort、call_method、prompt_version（`kb-pdf-full-zh-v1`）和 generated_at。项目脚本 `scripts/translate_pdf_derivatives.py` 仅生成摘要，禁止用于全文翻译。保留公式、引用、页锚和首次出现的原始术语。
 4. `QC`：验证 source/raw/manifest identity、artifact bytes/SHA、PDF 页数与连续页锚、图片链接、首中尾页、双栏顺序、OCR、公式、表格和参考文献；翻译后检查 aliases、中文质量、中英段落配对、PDF/Markdown 内容一致性及 PDF 视觉质量，并确认 `source_count`/confidence 未变。先以 `needs-review` 运行 finalizer 规范化页锚，再由 verifier 使用通用 `output-fidelity-lock` 对 raw PDF 的独立文本投影和最终 transcript 做最后一道事实保真校验；verifier 可写审计证据，但不改 transcript。Agent 必须读取失败项，并依据可靠原文自动修正唯一可确定的派生文本错误，然后重新运行 finalizer、verifier 和相关 QC；只改 transcript/translation，不改 raw/source/参考证据。无法唯一判断时不猜，保持 `needs-review` 并向用户说明。禁止把 transcript 自身作为参考；无文本层或无可识别不变量时不能 pass。图像内容需要另 OCR/人工核对，并提供位于 `wiki/derived/` 外、带连续页锚的独立参考投影。项目应提供 `scripts/pdf_native_text_projection.py`、`scripts/verify_pdf_fidelity.py` 与 `scripts/fidelity_lock.py`，有失败/不可核验范围保持 `needs-review` 或 `failed`。
 5. `INGEST`：只在所有 QC（包括独立来源投影的最终保真门禁）通过后更新原 source 页的 `derived_manifest`、`derived_transcript`、适用译文路径（全文译文同时登记 Markdown 和 PDF）、`derived_status` 和 `derived_last_verified`。Derived finalizer 只能同步 derived 元数据，不得改变 `source_count` 或 confidence。
 
