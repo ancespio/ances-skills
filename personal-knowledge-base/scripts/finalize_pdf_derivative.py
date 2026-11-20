@@ -67,7 +67,11 @@ def update_source_frontmatter(frontmatter: str, values: dict[str, str]) -> str:
 
 def validate_fidelity_bundle(target: Path, manifest: dict[str, object], raw_hash: str) -> None:
     record = manifest.get("fidelity_validation")
-    if not isinstance(record, dict) or record.get("status") != "pass":
+    if (
+        not isinstance(record, dict)
+        or record.get("status") != "pass"
+        or record.get("content_scope") != "numbers-formulas-proper-nouns"
+    ):
         raise RuntimeError(
             "Cannot mark derivative as pass: run scripts/verify_pdf_fidelity.py and resolve all fidelity findings first."
         )
@@ -95,14 +99,18 @@ def validate_fidelity_bundle(target: Path, manifest: dict[str, object], raw_hash
     if sha256_file(gate_path) != str(record.get("report_sha256", "")).upper():
         raise RuntimeError("Fidelity gate report SHA-256 does not match manifest.")
     gate = json.loads(gate_path.read_text(encoding="utf-8-sig"))
-    if gate.get("schema") != "pdf-fidelity-gate/1" or gate.get("status") != "pass":
-        raise RuntimeError("Fidelity gate report is not a passing pdf-fidelity-gate/1 report.")
+    if (
+        gate.get("schema") != "pdf-fidelity-gate/2"
+        or gate.get("status") != "pass"
+        or gate.get("content_scope") != "numbers-formulas-proper-nouns"
+    ):
+        raise RuntimeError("Fidelity gate report is not a passing scoped pdf-fidelity-gate/2 report.")
     if str(gate.get("raw_sha256", "")).upper() != raw_hash or str(gate.get("transcript_sha256", "")).upper() != verified_transcript_hash:
         raise RuntimeError("Fidelity gate report is bound to a different raw PDF or transcript.")
     if str(gate.get("transcript_content_sha256", "")).upper() != content_hash:
         raise RuntimeError("Fidelity gate report content hash does not match transcript.md.")
-    if gate.get("errors") or gate.get("warnings") or gate.get("unverifiable") or gate.get("page_issues"):
-        raise RuntimeError("Fidelity gate report contains findings or unverifiable ranges.")
+    if gate.get("errors") or gate.get("page_issues"):
+        raise RuntimeError("Fidelity gate report contains blocking findings or page-anchor errors.")
 
     projection_info = gate.get("projection", {})
     projection_path = contained_file(target, str(projection_info.get("path", "")))
@@ -142,8 +150,10 @@ def validate_fidelity_bundle(target: Path, manifest: dict[str, object], raw_hash
     if sha256_file(verify_path) != str(verify_info.get("sha256", "")).upper():
         raise RuntimeError("Fidelity verification report SHA-256 does not match gate report.")
     verification = json.loads(verify_path.read_text(encoding="utf-8-sig"))
-    if verification.get("status") != "pass" or verification.get("errors") or verification.get("warnings") or verification.get("unverifiable"):
-        raise RuntimeError("Underlying output-fidelity-lock report is not a clean pass.")
+    if verification.get("status") not in {"pass", "unverifiable"} or verification.get("errors"):
+        raise RuntimeError("Underlying output-fidelity-lock report contains blocking findings.")
+    if verification.get("missing_policy") != "warning":
+        raise RuntimeError("Underlying output-fidelity-lock report does not use the scoped missing-item policy.")
     if str(verification.get("manifest_sha256", "")).upper() != fact_hash:
         raise RuntimeError("Verifier report is bound to a different fact manifest.")
     outputs = verification.get("outputs", [])
@@ -236,6 +246,14 @@ def add_page_anchors(target: Path, manifest: dict[str, object]) -> int:
     transcript = strip_trailing_whitespace(
         clean_control_characters(transcript_path.read_text(encoding="utf-8-sig"))
     )
+    page_count = int(manifest["page_count"])
+    existing_pages = [
+        int(page) for page in re.findall(r"<!-- page: (\d+) -->", transcript)
+    ]
+    if existing_pages == list(range(1, page_count + 1)):
+        transcript_path.write_text(transcript, encoding="utf-8", newline="\n")
+        return len(existing_pages)
+
     transcript = re.sub(r"<!-- page: \d+ -->\n?", "", transcript)
 
     canonical_content_lists = list((target / "intermediate").rglob("content-list.json"))
@@ -298,7 +316,6 @@ def add_page_anchors(target: Path, manifest: dict[str, object]) -> int:
         cursor = match_position + len(anchor) + len(candidate)
         inserted += 1
 
-    page_count = int(manifest["page_count"])
     existing_pages = {
         int(page)
         for page in re.findall(r"<!-- page: (\d+) -->", transcript)

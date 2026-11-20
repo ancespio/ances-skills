@@ -134,14 +134,14 @@ graph-excluded: true
 2. PDF 页数必须与 manifest `page_count` 一致，页锚必须从 1 连续到末页。
 3. 检查所有本地图片链接存在，公式与表格不是空占位。
 4. 每份文档至少抽查首、中、尾页面；双栏论文检查阅读顺序，扫描件检查 OCR 错字和乱码。
-5. 比较标题、作者、摘要、章节、参考文献和关键数字；译文抽查术语一致性与否定关系。
-6. 执行[最终事实保真门禁](#最终事实保真门禁)。只有人工/结构检查和最终门禁都通过才设置 `quality_status: pass`；否则保持 `needs-review` 或 `failed`。MinerU 与 Docling 均失败时停止 INGEST 的知识提升部分。
+5. 定向核对数字、公式和专有名词：数字核对数值、单位与绑定；公式对照原页检查变量、运算符、上下标和编号；术语按 concept/entity aliases 及模型、算法等专名检查。一般措辞、段落完整度和不影响这些要素的 OCR 排版差异不做逐字保真验收；需要时回读 raw PDF。
+6. 执行[最终事实保真门禁](#最终事实保真门禁)。明确的数字/标识错误、raw/artifact 身份错误和页锚结构错误未解决时不得设 `quality_status: pass`；缺失项或部分不可读范围只记入审计报告，不单独阻塞。公式和未被模式识别的关键专名须完成针对性复核。MinerU 与 Docling 均失败时停止 INGEST 的知识提升部分。
 
 ## 最终事实保真门禁
 
 `output-fidelity-lock` 是本流程的必需依赖，同时保持独立安装能力。进入首次 PDF DERIVE/QC 时若缺失，按 skill 的依赖规则从 `$skill-installer` 自动安装为 sibling skill。安装目标优先使用当前用户或项目规则已声明的 skills 根目录，必要时解析 AI Toolbox 的运行镜像到正式管理目录；没有任何用户定义时才回退至 `$CODEX_HOME/skills`，未设置时为 `~/.codex/skills`。本 skill 同时附带项目门禁脚本与 `fidelity_patterns/`，新建知识库时应复制到目标仓库的 `scripts/`；已有知识库优先复用其经过验证的项目版本。脚本将所在 `scripts/` 的父目录解析为知识库根目录，不要从 skill 安装目录直接运行。
 
-使用通用 `output-fidelity-lock` skill 的不变量识别与绑定校验能力，但以 KnowledgeBase 项目包装脚本固定参考来源、profile、raw identity 和放行状态。门禁只检查可识别的编号、数据、单位、名称及绑定，不证明全文 OCR 准确、语义完整或 PDF 原件正确，不能替代首/中/尾页目视抽查、双栏顺序、图片链接、公式、表格、引用和译文语义检查。
+使用通用 `output-fidelity-lock` skill 的数字/技术标识识别与绑定能力，但以 KnowledgeBase 项目包装脚本固定参考来源、profile、raw identity 和放行状态。内容保真范围仅为数字（包括单位、引用/编号及绑定）、公式和专有名词/术语 aliases。数字或已识别标识被改错、错绑、凭空新增仍是阻塞错误；缺失数字/名称、个别页面文本层不可读和一般措辞差异保留在报告中但不单独阻塞，因为 raw PDF 可按需回读。公式符号与结构、以及模式未覆盖的关键专名由 Agent 按页锚对照原 PDF 定向复核；不要求整篇 OCR 与原文逐字一致，也不因个别不可读区域要求额外 OCR。raw/source/manifest/artifact SHA、页数和连续页锚是独立结构门槛，仍须通过。
 
 先在 `transcript.md` 最终落盘后执行 finalizer 的 `needs-review` 阶段，使页锚和 frontmatter 规范化；随后 verifier 检查 transcript 但不修补或重写它。这样校验器不会在核验时静默改动待检内容。verifier 会写入审计报告和 manifest 证据：
 
@@ -150,15 +150,15 @@ graph-excluded: true
 & .\.local\pdf-ingest\.venv\Scripts\python.exe scripts\verify_pdf_fidelity.py wiki\derived\pdfs\<source-slug>
 ```
 
-脚本从 raw PDF 的原生文本层独立生成参考投影（pypdf），分别保存投影元数据、事实清单、校验报告和 gate 报告；不会使用 `transcript.md` 生成参考事实。默认加载学术与通用 profile；仅生物医学文献需要时附加 `--profile biomedical`。返回码：`0` 为门禁通过，`1` 为发现错误，`3` 为有无法核验范围。出现后二者时不能设 `quality_status: pass`。Agent 不得停在报告错误：应逐项对照独立参考投影，自动修正能唯一确定的 `transcript.md` 错误（如误抄数字、单位、名称或字段绑定），然后按下方重跑流程复验；只改 derived 输出，不改 raw、source 页、参考投影或事实清单来消除差异。若来源投影自身有疑问、可能有多个正确值或 OCR 区域无法辨认，不猜改，保持 `needs-review` 并标出问题。扫描页、图像代码或其他原生文本未覆盖的内容，可从 raw PDF 使用另一 OCR 引擎或经人工逐页核验生成独立 UTF-8 Markdown，带连续 `<!-- page: N -->` 页锚后重跑：
+脚本从 raw PDF 的原生文本层独立生成参考投影（pypdf），分别保存投影元数据、事实清单、校验报告和 gate 报告；不会使用 `transcript.md` 生成参考事实。默认加载学术与通用 profile；仅生物医学文献需要时附加 `--profile biomedical`。返回码：`0` 表示所覆盖数字/已识别标识没有阻塞差异；`1` 表示存在明确错误；`3` 表示整份投影没有可识别不变量，需做一次针对性人工核验。部分页面不可读取或事实缺失会作为提示记录，不单独改变通过状态。报告里的明确数字/标识错误应逐项对照原文；自动修正仅限依据唯一的情况，只改 derived transcript/translation，不改 raw、source 页、参考投影或事实清单。公式与未识别的关键专名按页锚直接对照 raw PDF；投影来源有疑问或无法唯一确定时不猜，标记并询问用户。无需仅为通过此门禁而对所有不可读页另做 OCR；若某一关键数字或公式无法确认，才针对该页补充独立 OCR 或人工核对投影：
 
 ```powershell
 & .\.local\pdf-ingest\.venv\Scripts\python.exe scripts\verify_pdf_fidelity.py wiki\derived\pdfs\<source-slug> --reference-projection .local\pdf-ingest\work\<independent-reference>.md
 ```
 
-外部参考文件必须位于 `wiki/derived/` 之外，不能与 transcript 相同或字节相同；脚本将其复制到审计包并记录 basename、raw SHA、页数与投影 SHA。它不能证明文件真实来自独立 OCR/人工复核，执行者必须确认其依据是 raw PDF，而不是从候选 transcript 回抄。参考页锚缺失、乱序、空白，或可识别不变量为空时仍不能 pass。
+外部参考文件必须位于 `wiki/derived/` 之外，不能与 transcript 相同或字节相同；脚本将其复制到审计包并记录 basename、raw SHA、页数与投影 SHA。它不能证明文件真实来自独立 OCR/人工复核，执行者必须确认其依据是 raw PDF，而不是从候选 transcript 回抄。参考页锚缺失或乱序仍阻止 pass；若可识别不变量为空，报告保持 `needs-review`，由 Agent 针对数字、公式和专名人工核验，不要求补齐整篇文字投影。
 
-修正后须重新读取 transcript，并重新执行 `needs-review` 规范化与 verifier。既有 fidelity 报告会阻止覆盖；按项目备份/审计规则保留上一轮报告后，再在复验命令中使用 `--overwrite`。若仍有可确定的错误，继续修正并复验。只有门禁返回 0 且其余人工/结构 QC 通过后，才运行 finalizer 放行：
+修正后须重新读取 transcript，并重新执行 `needs-review` 规范化与 verifier。既有 fidelity 报告会阻止覆盖；按项目备份/审计规则保留上一轮报告后，再在复验命令中使用 `--overwrite`。若仍有明确数字/标识错误，继续修正并复验。只有门禁返回 0 且公式/专名定向检查及其余结构 QC 通过后，才运行 finalizer 放行：
 
 ```powershell
 & .\.local\pdf-ingest\.venv\Scripts\python.exe scripts\finalize_pdf_derivative.py wiki\derived\pdfs\<source-slug> --quality-status pass
@@ -210,7 +210,7 @@ PDF 目标：wiki/derived/pdfs/<source-slug>/<paper-title>-中英对照稿.pdf
 - manifest 记录的所有 artifact 均存在，bytes 与 SHA-256 一致，且没有未登记产物。
 - derived Markdown 均 `graph-excluded: true`。
 - 页锚数量和顺序与 PDF 页数一致。
-- 独立原文投影与 transcript 的最终保真 gate 为 pass，原文、投影、manifest、校验报告和最终 transcript 的 SHA-256 链完整；无不变量覆盖或不可核验页面时不能 pass。
+- 独立原文投影与 transcript 的最终保真 gate 为 pass，原文、投影、manifest、校验报告和最终 transcript 的 SHA-256 链完整；至少有一类可识别数字/标识作为自动核验覆盖。部分不可核验页和缺失项可以作为非阻塞审计提示；公式和 aliases 需完成针对性复核。
 - 图片链接无断裂；关键表格、公式、章节和参考文献可读。
 - source 页 derived 状态与 manifest 一致。
 - lint 包含正常和篡改回归测试。

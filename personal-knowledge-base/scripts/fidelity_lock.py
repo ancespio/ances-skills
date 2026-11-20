@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import html
 import hashlib
 import json
 import math
@@ -31,8 +32,9 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 SKILL_PATTERNS = SCRIPT_DIR.parent / "references" / "patterns" / "core.json"
 PROJECT_PATTERNS = SCRIPT_DIR / "fidelity_patterns" / "core.json"
 DEFAULT_PATTERNS = SKILL_PATTERNS if SKILL_PATTERNS.is_file() else PROJECT_PATTERNS
-VALIDATOR_VERSION = "1.0.1"
+VALIDATOR_VERSION = "1.1.0"
 PLACEHOLDER_RE = re.compile(r"⟦INV(\d{4,})⟧")
+HTML_TABLE_TAG_RE = re.compile(r"</?(?:table|thead|tbody|tfoot|tr|td|th)\b[^>]*>", re.IGNORECASE)
 TABULAR_SUFFIXES = {".csv", ".tsv", ".txt", ".tab"}
 MAX_SOURCE_BYTES = 200 * 1024 * 1024
 ENTITY_KINDS = {"identifier", "name", "sequence", "path"}
@@ -396,12 +398,12 @@ def read_text(path: Path) -> str:
 
 
 def verification_content(text: str, body_only: bool) -> str:
-    if not body_only or not text.startswith("---\n"):
-        return text
-    end = text.find("\n---\n", 4)
-    if end < 0:
-        raise ValueError("Markdown frontmatter is missing its closing delimiter.")
-    return text[end + 5:]
+    if body_only and text.startswith("---\n"):
+        end = text.find("\n---\n", 4)
+        if end < 0:
+            raise ValueError("Markdown frontmatter is missing its closing delimiter.")
+        text = text[end + 5:]
+    return html.unescape(HTML_TABLE_TAG_RE.sub(" ", text))
 
 
 def normalize_pdf_projection_text(text: str) -> str:
@@ -989,12 +991,13 @@ def numeral_word_keys(text: str) -> set[str]:
 
 
 def verify_text(candidate: str, manifest: dict, patterns: Patterns, mode: str, allow_novel: set[str],
-                require_all: bool, form_as_error: bool) -> list[Finding]:
+                require_all: bool, form_as_error: bool, missing_as_warning: bool = False) -> list[Finding]:
     findings: list[Finding] = []
     seen: set[tuple] = set()
     category_by_id = {c.id: c for c in patterns.categories}
     translate = mode == "translate"
-    missing_level = "error" if translate or require_all else "warning"
+    missing_level = "warning" if missing_as_warning else ("error" if translate or require_all else "warning")
+    missing_entity_level = "warning" if missing_as_warning else ("error" if translate else ("error" if require_all else "info"))
     form_level = "error" if form_as_error else "warning"
 
     def report(level: str, kind: str, entity: str, field: str, expected: str, got: str, detail: str,
@@ -1140,8 +1143,7 @@ def verify_text(candidate: str, manifest: dict, patterns: Patterns, mode: str, a
         entity_present = (not entity_key) or entity_key in cand_entity_keys
         entity_name = source_entity_keys[entity_key].value if entity_key in source_entity_keys else "（独立值）"
         if entity_key and not entity_present:
-            level = "error" if translate else ("error" if require_all else "info")
-            report(level, "来源实体丢失", entity_name, "", entity_name, "",
+            report(missing_entity_level, "来源实体丢失", entity_name, "", entity_name, "",
                    f"{entity_name} 及其 {len(values)} 个绑定值未出现在候选稿中")
             continue
         for value_key in sorted(values):
@@ -1268,7 +1270,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
             label = f"output-{index}/{path.name}"
         candidate = verification_content(read_text(path), args.body_only)
         all_findings[label] = verify_text(candidate, manifest, patterns, args.mode, allow_novel,
-                                              args.require_all, args.form_as_error)
+                                              args.require_all, args.form_as_error, args.missing_as_warning)
     if args.table_source:
         if len(args.outputs) != 1:
             print("--table-source 只能与单个输出表一起使用", file=sys.stderr)
@@ -1284,6 +1286,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
         "manifest_sha256": sha256_of(Path(args.manifest)), "mode": args.mode,
         "content_scope": "body-only" if args.body_only else "full-file", "status": status,
         "manifest": Path(args.manifest).name, "sources": manifest.get("sources", []),
+        "missing_policy": "warning" if args.missing_as_warning else "mode-default",
         "outputs": [
             {"file": Path(raw).name if not args.include_paths else raw, "sha256": sha256_of(Path(raw))}
             for raw in args.outputs
@@ -1381,6 +1384,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--overwrite", action="store_true", help="允许覆盖已有校验报告")
     p.add_argument("--allow-novel", help="analysis 模式下允许出现的新值：逗号分隔，或每行一个值的文件")
     p.add_argument("--require-all", action="store_true", help="analysis 模式下来源数据缺失也按错误处理")
+    p.add_argument("--missing-as-warning", action="store_true",
+                   help="将来源事实/实体缺失降为警告；已发现的数值变化、错误绑定和新增标识仍按原规则处理")
     p.add_argument("--form-as-error", action="store_true", help="把大小写、连接符、希腊字母、氨基酸记法差异升级为错误")
     p.add_argument("--body-only", action="store_true", help="Markdown 有 frontmatter 时只校验正文，仍以完整文件 SHA 绑定报告")
     p.add_argument("--table-source", help="输出为表格时，与之逐格对比的源表")

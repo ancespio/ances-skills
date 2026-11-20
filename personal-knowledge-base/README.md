@@ -180,7 +180,7 @@ Codex 会按四阶段处理：
 
 1. **PREPARE**：确认 raw 只读，计算 PDF SHA-256，复用或生成 source slug，检查 Python 3.10-3.12、MinerU、Docling、模型缓存、磁盘和 Git LFS。
 2. **DERIVE**：优先用 MinerU 解析，失败时用 Docling 回退；先写临时目录，再规范化到最终位置。
-3. **QC**：核对页数与连续页锚，抽查首/中/尾页、双栏顺序、OCR、公式、表格、参考文献和图片链接，并验证每个 artifact 的 SHA-256。最后用独立原文投影核对 transcript 中可识别的编号、数据、单位与绑定；这一步不能证明 OCR 全文准确，扫描页需要另行核验。
+3. **QC**：核对 PDF 身份、artifact SHA、页数与连续页锚、图片链接和页面结构。内容保真聚焦数字（含单位、编号和绑定）、公式及专有名词；公式与 aliases 按页锚对照原文定向复核。普通措辞或 OCR 排版差异不要求逐字一致，部分文本层不可读也不会自动阻塞，原 PDF 可随时回读。
 4. **INGEST**：质检通过后才创建或更新 source/concept/entity；若两个解析器都失败，记录失败并停止知识提升。
 
 产物位于：
@@ -196,11 +196,11 @@ wiki/derived/pdfs/<source-slug>/
 └── intermediate/<engine>/   # 完整解析器输出
 ```
 
-关键边界：原始 PDF 才是证据，转录和译文只是同一 source 的辅助表示。它们不会新建 source，也不会增加 `source_count` 或 confidence。所有 derived Markdown 都从图谱和默认语义检索中排除。最终 QC 调用通用 `output-fidelity-lock` skill，以 raw PDF 的独立文本投影检查关键数字、编号、单位、名称及绑定；校验器本身不改文件，但 Agent 必须自动修正有明确原文依据的转录/译文错误，重跑校验和其他 QC。无法唯一确定的修正不猜，状态保持待复核。不能拿 transcript 自证；扫描页或图中文字可用另一个 OCR 或人工核验形成独立页锚投影再复验。完整流程见 [PDF 处理与最终保真门禁](./references/pdf-derived-ingest.md)。
+关键边界：原始 PDF 才是证据，转录和译文只是同一 source 的辅助表示。它们不会新建 source，也不会增加 `source_count` 或 confidence。所有 derived Markdown 都从图谱和默认语义检索中排除。最终门禁用 raw PDF 独立投影检查可识别数字、单位、编号、绑定和技术标识；明确错误自动修正并复验，缺失项和局部不可读范围保留为提示。公式与术语别名由 Agent 针对性比对原文。门禁不检查一般措辞或全文 OCR 完整性，阅读时可回退 raw PDF；原件哈希、artifact 哈希和页锚结构仍必须正确。完整流程见 [PDF 处理与最终保真门禁](./references/pdf-derived-ingest.md)。
 
 新设备上，`output-fidelity-lock` 保持为可单独触发的独立 skill。安装 `personal-knowledge-base` 时建议同时安装它；若没有同时安装，知识库 skill 会在首次 PDF DERIVE/QC 前自动补装。该 skill 还附带 KnowledgeBase 项目使用的 PDF 派生与保真门禁脚本，包括独立原文投影、`verify_pdf_fidelity.py`、`fidelity_lock.py`、finalizer、lint、回归测试和通用/学术/生物医学 profile。新建知识库时，将附带的 `scripts/` 内容与 `fidelity_patterns/` 复制到项目自己的 `scripts/`；已有知识库继续使用项目内经过验证的版本。不要直接从 skill 安装目录运行这些项目脚本。
 
-所有文章默认先生成中文辅助摘要。全文翻译前，Codex 会再次询问你，并读取现有 concept/entity 的中文标题和 aliases 建立术语表；不超过 80,000 字符且不超过 30 页时建议翻译，超过任一阈值时建议只保留摘要。你明确要求或确认后，全文翻译会交给子 Agent 使用 `bilingual-paper-pdf` 工作流，默认模型为 `gpt-6-luna`、推理强度为 `max`。请确保当前 Agent 环境已启用该 skill；若不可用，知识库流程会报告阻塞，不会改由主 Agent 或 Codex CLI 直接全文翻译。产物固定为逐段中英对照的 `wiki/derived/pdfs/<slug>/translation.zh-CN.md` 和与之对应的 `<论文标题>-中英对照稿.pdf`；主 Agent 会核验两者内容对应、PDF 页面质量及全部保真规则。最终保真门禁从 raw PDF 独立生成原文投影，对照 transcript 的编号、数字、单位、名称及绑定；有明确原文依据的错误会自动修正并复验，扫描页等无法机器核验的部分需另用 OCR 或人工确认。需要固定译法时可以这样说：
+所有文章默认先生成中文辅助摘要。全文翻译前，Codex 会再次询问你，并读取现有 concept/entity 的中文标题和 aliases 建立术语表；不超过 80,000 字符且不超过 30 页时建议翻译，超过任一阈值时建议只保留摘要。你明确要求或确认后，全文翻译会交给子 Agent 使用 `bilingual-paper-pdf` 工作流，默认模型为 `gpt-6-luna`、推理强度为 `max`。请确保当前 Agent 环境已启用该 skill；若不可用，知识库流程会报告阻塞，不会改由主 Agent 或 Codex CLI 直接全文翻译。产物固定为逐段中英对照的 `wiki/derived/pdfs/<slug>/translation.zh-CN.md` 和与之对应的 `<论文标题>-中英对照稿.pdf`；主 Agent 会核验两者内容对应、PDF 页面质量及数字、公式、专名和结构完整性。最终门禁只对可识别数字/标识差异阻塞；公式和 aliases 定向核对原文，普通措辞与局部不可读范围只记提示，必要时可直接回读 raw PDF。需要固定译法时可以这样说：
 
 ```text
 生成这篇论文的逐段中英对照全文稿，输出到知识库规定的 `translation.zh-CN.md` 和 `<论文标题>-中英对照稿.pdf`。沿用知识库已有术语；每段原文后紧跟对应中文，公式、引用和页锚不得改写。

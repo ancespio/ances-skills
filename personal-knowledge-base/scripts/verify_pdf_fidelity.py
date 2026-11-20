@@ -205,6 +205,7 @@ def verify_target(
         "--manifest", str(paths["fact-manifest.json"]),
         "--mode", "translate",
         "--body-only",
+        "--missing-as-warning",
         "--form-as-error",
         "--report", str(paths["verify-report.json"]),
     ]
@@ -231,15 +232,26 @@ def verify_target(
         )
     if no_invariants:
         unverifiable.append("Independent projection contained no recognized invariants; fidelity comparison has no coverage.")
-    status = "failed" if errors else (
-        "needs-review" if warnings or unverifiable else "pass"
-    )
+    status = "failed" if errors else ("needs-review" if no_invariants else "pass")
     profile_names = ["academic", "core"]
     if "biomedical" in profiles:
         profile_names.insert(0, "biomedical")
     report = {
-        "schema": "pdf-fidelity-gate/1",
+        "schema": "pdf-fidelity-gate/2",
         "status": status,
+        "content_scope": "numbers-formulas-proper-nouns",
+        "automated_scope": [
+            "recognizable numeric values, units, and bindings",
+            "recognized technical names and identifiers",
+        ],
+        "manual_scope": [
+            "formula symbols and structure against the original PDF",
+            "important proper nouns and aliases not covered by pattern profiles",
+        ],
+        "excluded_scope": [
+            "general prose wording and completeness",
+            "OCR/layout differences that do not alter checked invariants",
+        ],
         "validator": "output-fidelity-lock",
         "validator_version": verification.get("validator_version"),
         "profiles": profile_names,
@@ -279,6 +291,7 @@ def verify_target(
     manifest["fidelity_validation"] = {
         "required": True,
         "status": status,
+        "content_scope": report["content_scope"],
         "validator": report["validator"],
         "validator_version": report["validator_version"],
         "report": "intermediate/fidelity/gate-report.json",

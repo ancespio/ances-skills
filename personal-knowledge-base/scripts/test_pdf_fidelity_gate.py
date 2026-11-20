@@ -14,9 +14,11 @@ import batch_derive_pdfs
 import fidelity_lock
 import verify_pdf_fidelity
 from finalize_pdf_derivative import (
+    add_page_anchors,
     fidelity_content_sha_text,
     find_bilingual_translation_pdf,
     requires_bilingual_translation_pdf,
+    sha256_file,
     sync_source_metadata,
     update_source_frontmatter,
     validate_fidelity_bundle,
@@ -64,6 +66,44 @@ class FidelityVerifierTests(unittest.TestCase):
         )
         self.assertTrue(any(finding.level == "error" for finding in findings))
 
+    def test_missing_numeric_fact_can_be_reported_without_blocking(self) -> None:
+        facts, entities, _ = fidelity_lock.facts_from_text(
+            "The measurements were 43.69 and 17.2.", "reference.md", self.patterns
+        )
+        manifest = {
+            "facts": [asdict(fact) for fact in facts],
+            "entities": [asdict(entity) for entity in entities],
+            "unverifiable": [],
+        }
+        findings = fidelity_lock.verify_text(
+            "The first measurement was 43.69.", manifest, self.patterns,
+            "translate", set(), False, True, missing_as_warning=True,
+        )
+        self.assertTrue(any(finding.kind == "来源数据丢失" and finding.level == "warning" for finding in findings))
+        self.assertFalse(any(finding.level == "error" for finding in findings))
+
+    def test_generic_lock_keeps_missing_numeric_facts_strict_by_default(self) -> None:
+        facts, entities, _ = fidelity_lock.facts_from_text(
+            "The measurements were 43.69 and 17.2.", "reference.md", self.patterns
+        )
+        manifest = {
+            "facts": [asdict(fact) for fact in facts],
+            "entities": [asdict(entity) for entity in entities],
+            "unverifiable": [],
+        }
+        findings = fidelity_lock.verify_text(
+            "The first measurement was 43.69.", manifest, self.patterns,
+            "translate", set(), False, True,
+        )
+        self.assertTrue(any(finding.kind == "来源数据丢失" and finding.level == "error" for finding in findings))
+
+    def test_changed_numeric_fact_still_blocks_with_missing_warning_policy(self) -> None:
+        findings = fidelity_lock.verify_text(
+            "测量值为 43.7。", self.make_manifest(), self.patterns,
+            "translate", set(), False, True, missing_as_warning=True,
+        )
+        self.assertTrue(any(finding.kind == "精度被改动" and finding.level == "error" for finding in findings))
+
     def test_sentence_offsets_preserve_late_arxiv_identifiers(self) -> None:
         source = "arXiv:2211.15657"
         facts, entities, _ = fidelity_lock.facts_from_text(source, "reference.md", self.patterns)
@@ -109,6 +149,17 @@ class FidelityVerifierTests(unittest.TestCase):
     def test_body_only_excludes_frontmatter_from_matching(self) -> None:
         text = "---\ndate: 2026-11-08\n---\nThe source fact is 43.69.\n"
         self.assertEqual(verification_content(text, True), "The source fact is 43.69.\n")
+
+    def test_html_table_tags_do_not_become_candidate_entities(self) -> None:
+        candidate = verification_content(
+            "<table><tr><td>P1</td><td>71%</td></tr></table>", False
+        )
+        _facts, entities, _hits = fidelity_lock.facts_from_text(candidate, "candidate.md", self.patterns)
+        self.assertNotIn("td", {entity.value.lower() for entity in entities})
+        self.assertIn("71%", candidate)
+
+    def test_html_entities_are_decoded_in_candidate_text(self) -> None:
+        self.assertEqual(verification_content("A &#x27; B", False), "A ' B")
 
 
 class PdfGateTests(unittest.TestCase):
@@ -260,6 +311,200 @@ class PdfGateTests(unittest.TestCase):
         self.assertEqual(report["status"], "failed")
         self.assertTrue(report["page_issues"])
         self.assertEqual(text_by_name["transcript.md"], transcript)
+
+    def test_verifier_passes_with_partial_projection_coverage_and_notes(self) -> None:
+        target = verify_pdf_fidelity.DERIVED_ROOT / "paper"
+        manifest = {
+            "source_slug": "paper",
+            "raw_file": "raw/pdfs/paper.pdf",
+            "raw_sha256": "A" * 64,
+            "page_count": 1,
+        }
+        transcript = "---\ntype: derived-transcript\n---\n<!-- page: 1 -->\nThe result was 43.69.\n"
+        text_by_name = {
+            "manifest.json": json.dumps(manifest),
+            "transcript.md": transcript,
+            "fact-manifest.json": json.dumps({"facts": [{"value": "43.69"}], "entities": []}),
+            "verify-report.json": json.dumps({
+                "status": "unverifiable", "errors": 0, "warnings": 2,
+                "unverifiable": ["one page region has no text layer"],
+            }),
+        }
+        hashes = {
+            "paper.pdf": "A" * 64,
+            "transcript.md": "B" * 64,
+            "reference-projection.md": "C" * 64,
+            "reference-projection.json": "D" * 64,
+            "fact-manifest.json": "E" * 64,
+            "verify-report.json": "F" * 64,
+            "gate-report.json": "G" * 64,
+        }
+
+        def read_text(path: Path, *args: object, **kwargs: object) -> str:
+            return text_by_name[path.name]
+
+        commands = [
+            SimpleNamespace(returncode=0, stdout="", stderr=""),
+            SimpleNamespace(returncode=3, stdout="", stderr=""),
+        ]
+        projection = {
+            "unverifiable": ["page 1 image-only region"],
+            "projection_sha256": "C" * 64,
+            "generator": "pypdf",
+            "generator_version": "test",
+            "page_count": 1,
+        }
+        with (
+            patch("verify_pdf_fidelity.safe_target", return_value=target),
+            patch.object(Path, "is_file", return_value=True),
+            patch.object(Path, "read_text", read_text),
+            patch.object(Path, "mkdir"),
+            patch("verify_pdf_fidelity.write_projection", return_value=projection),
+            patch("verify_pdf_fidelity.run_command", side_effect=commands) as run_command,
+            patch("verify_pdf_fidelity.sha256_file", side_effect=lambda path: hashes[Path(path).name]),
+            patch("verify_pdf_fidelity.write_json"),
+        ):
+            report = verify_target(target, [])
+
+        self.assertEqual(report["status"], "pass")
+        self.assertEqual(report["content_scope"], "numbers-formulas-proper-nouns")
+        self.assertTrue(report["unverifiable"])
+        self.assertIn("--missing-as-warning", run_command.call_args_list[1].args[0])
+
+    def test_finalizer_accepts_audit_warnings_and_partial_text_coverage(self) -> None:
+        raw_hash = "A" * 64
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            fidelity_dir = target / "intermediate" / "fidelity"
+            fidelity_dir.mkdir(parents=True)
+            transcript_path = target / "transcript.md"
+            transcript_path.write_text(
+                "---\ntype: derived-transcript\nquality_status: needs-review\n---\nResult 43.69.\n",
+                encoding="utf-8",
+            )
+            projection_path = fidelity_dir / "reference-projection.md"
+            projection_path.write_text("Independent source value 43.69.\n", encoding="utf-8")
+            projection_hash = sha256_file(projection_path)
+            projection_meta_path = fidelity_dir / "reference-projection.json"
+            projection_meta_path.write_text(json.dumps({
+                "raw_sha256": raw_hash,
+                "projection_sha256": projection_hash,
+                "page_count": 1,
+            }), encoding="utf-8")
+            fact_path = fidelity_dir / "fact-manifest.json"
+            fact_path.write_text(json.dumps({
+                "facts": [{"value": "43.69"}],
+                "entities": [],
+                "sources": [{
+                    "projection_of_sha256": raw_hash,
+                    "sha256": projection_hash,
+                }],
+            }), encoding="utf-8")
+            fact_hash = sha256_file(fact_path)
+            verify_path = fidelity_dir / "verify-report.json"
+            verify_path.write_text(json.dumps({
+                "status": "unverifiable",
+                "errors": 0,
+                "warnings": 1,
+                "unverifiable": ["one image-only page region"],
+                "missing_policy": "warning",
+                "manifest_sha256": fact_hash,
+                "outputs": [{"sha256": sha256_file(transcript_path)}],
+            }), encoding="utf-8")
+            gate_path = fidelity_dir / "gate-report.json"
+            gate_path.write_text(json.dumps({
+                "schema": "pdf-fidelity-gate/2",
+                "status": "pass",
+                "content_scope": "numbers-formulas-proper-nouns",
+                "raw_sha256": raw_hash,
+                "transcript_sha256": sha256_file(transcript_path),
+                "transcript_content_sha256": fidelity_content_sha_text(
+                    transcript_path.read_text(encoding="utf-8")
+                ),
+                "errors": 0,
+                "warnings": 1,
+                "unverifiable": ["one image-only page region"],
+                "page_issues": [],
+                "projection": {
+                    "path": "intermediate/fidelity/reference-projection.md",
+                    "sha256": projection_hash,
+                    "page_count": 1,
+                },
+                "projection_metadata": {
+                    "path": "intermediate/fidelity/reference-projection.json",
+                    "sha256": sha256_file(projection_meta_path),
+                },
+                "fact_manifest": {
+                    "path": "intermediate/fidelity/fact-manifest.json",
+                    "sha256": fact_hash,
+                },
+                "verification_report": {
+                    "path": "intermediate/fidelity/verify-report.json",
+                    "sha256": sha256_file(verify_path),
+                },
+            }), encoding="utf-8")
+            derivative_manifest = {
+                "page_count": 1,
+                "fidelity_validation": {
+                    "status": "pass",
+                    "content_scope": "numbers-formulas-proper-nouns",
+                    "raw_sha256": raw_hash,
+                    "transcript_sha256": sha256_file(transcript_path),
+                    "transcript_content_sha256": fidelity_content_sha_text(
+                        transcript_path.read_text(encoding="utf-8")
+                    ),
+                    "report": "intermediate/fidelity/gate-report.json",
+                    "report_sha256": sha256_file(gate_path),
+                },
+            }
+
+            validate_fidelity_bundle(target, derivative_manifest, raw_hash)
+
+
+class PageAnchorFinalizerTests(unittest.TestCase):
+    def test_existing_ordered_anchors_are_preserved(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            transcript = (
+                "---\ntype: derived-transcript\n---\n"
+                "<!-- page: 1 -->\nFirst page body\n"
+                "<!-- page: 2 -->\nSecond page body\n"
+            )
+            (target / "transcript.md").write_text(transcript, encoding="utf-8")
+
+            count = add_page_anchors(target, {"page_count": 2})
+
+            self.assertEqual(count, 2)
+            self.assertEqual((target / "transcript.md").read_text(encoding="utf-8"), transcript)
+
+    def test_missing_anchors_are_rebuilt_from_content_list(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory)
+            content_list = target / "intermediate" / "mineru" / "content-list.json"
+            content_list.parent.mkdir(parents=True)
+            content_list.write_text(
+                json.dumps(
+                    [
+                        {"page_idx": 0, "type": "text", "text": "First page unique text."},
+                        {"page_idx": 1, "type": "text", "text": "Second page unique text."},
+                    ]
+                ),
+                encoding="utf-8",
+            )
+            transcript_path = target / "transcript.md"
+            transcript_path.write_text(
+                "---\ntype: derived-transcript\n---\n"
+                "First page unique text.\nSecond page unique text.\n",
+                encoding="utf-8",
+            )
+
+            count = add_page_anchors(target, {"page_count": 2})
+            result = transcript_path.read_text(encoding="utf-8")
+
+            self.assertEqual(count, 2)
+            self.assertLess(result.index("<!-- page: 1 -->"), result.index("<!-- page: 2 -->"))
+            self.assertIn("<!-- page: 1 -->\nFirst page unique text.", result)
+            self.assertIn("<!-- page: 2 -->\nSecond page unique text.", result)
 
 
 class BatchDerivationTests(unittest.TestCase):
