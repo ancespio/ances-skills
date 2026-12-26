@@ -1,0 +1,4 @@
+interface:
+  display_name: "TraceLight"
+  short_description: "从标志笔画反推场景，制作连续描线、配乐与品牌定场短片"
+  default_prompt: "用 $tracelight 根据我的 Logo 和品牌故事设计一段跨场景连续描线动画，先给出分镜与路径对应关系。"

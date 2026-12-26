@@ -3,7 +3,7 @@
 我在真实工作流中持续使用和迭代的一组 AI Skills。每个 skill 都是可独立安装的结构化指令集，尽量把复杂任务变成可重复、可审查、可验证的工作流。
 
 [![License](https://img.shields.io/badge/License-MIT-3B82F6?style=for-the-badge)](./LICENSE)
-[![Skills](https://img.shields.io/badge/Skills-5-10B981?style=for-the-badge)](#skills)
+[![Skills](https://img.shields.io/badge/Skills-6-10B981?style=for-the-badge)](#skills)
 [![Codex](https://img.shields.io/badge/Codex-Skills-111827?style=flat-square&logo=openai&logoColor=white)](https://developers.openai.com/codex/)
 
 这些 skill 主要面向 Codex；核心规则和参考资料采用 Markdown，也便于迁移到其他支持 `SKILL.md` 的 Agent 环境。
@@ -17,6 +17,7 @@
 | [local-video-subtitle](./local-video-subtitle/) | 本地 Whisper 转写、人工校订、硬字幕压制与可选合并 | [SKILL.md](./local-video-subtitle/SKILL.md) |
 | [multimodal-evidence](./multimodal-evidence/) | 统一多模态证据提取与独立外部核验协议 | [SKILL.md](./multimodal-evidence/SKILL.md) |
 | [pptx-workshop](./pptx-workshop/) | 策划并制作图片版 PPT，以及模板填充、严格重建和续写修改可编辑 PowerPoint | [SKILL.md](./pptx-workshop/SKILL.md) |
+| [tracelight](./tracelight/) | 从 Logo 笔画反推分镜，配准实拍背景并合成跨场景连续描线短片 | [中文指南](./tracelight/references/engine.md) · [English](./tracelight/references/quickstart.en.md) |
 
 ## 安装方式
 
@@ -68,7 +69,34 @@
 帮我安装这个 skill：https://github.com/ancespio/ances-skills/tree/main/local-video-subtitle
 ```
 
+安装 TraceLight
+
+```text
+使用 $skill-installer 安装 https://github.com/ancespio/ances-skills/tree/main/tracelight
+```
+
 ## Skills
+
+### tracelight（Logo 跨场景描线动画）
+
+TraceLight 将标志拆成笔画，按故事节奏分配到镜头，再将照片中的物体轮廓对齐笔画。镜头切换时保留已经画出的线条，结尾可淡入完整字标并将最后一帧嵌入 MP4 封面。
+
+```text
+使用 $tracelight 为我的 Logo 设计一段跨场景连续描线动画。
+先给出意象与笔画的对应关系，再用叠图检查对齐，最后合成带定场的短片。
+```
+
+内置山峰、湖面与太阳的六秒示例。准备 Python 3.10+、NumPy、Pillow、OpenCV、FFmpeg 和 ffprobe 后，在仓库根目录运行以下命令。请为输出选择未使用的目录。
+
+```sh
+python tracelight/scripts/demo.py ../ridge
+python tracelight/scripts/render.py ../ridge/graph.json ../ridge/plan.json ../ridge/film.mp4
+python tracelight/scripts/cover.py ../ridge/film.mp4 ../ridge/release.mp4
+```
+
+基础示例可在 CPU 上离线运行。图生视频可选用本地 Wan VACE 权重或导入已有视频。复杂纹理需人工复核，纯点阵配准需提供目标点位。
+
+[Skill 入口](./tracelight/SKILL.md) · [项目格式与配准](./tracelight/references/engine.md) · [English quickstart](./tracelight/references/quickstart.en.md) · [上游项目与许可](./tracelight/references/upstreams.md)
 
 ### pptx-workshop（策划与演示文稿工作台）
 
